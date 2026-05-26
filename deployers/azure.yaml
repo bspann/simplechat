@@ -72,6 +72,8 @@ hooks:
         export var_deploymentLocation=${var_deploymentLocation}
         export var_videoIndexerAccountId=${var_videoIndexerAccountId}
         export var_speechServiceEndpoint=${var_speechServiceEndpoint}
+        export var_enableIl5Profile=${var_enableIl5Profile}
+        export var_forceDisablePublicNetworkAccess=${var_forceDisablePublicNetworkAccess}
 
         is_mfa_error() {
             printf '%s' "$1" | grep -qiE 'AADSTS50076|multi-factor authentication|claims challenge'
@@ -199,21 +201,29 @@ hooks:
                 exit 1
             fi
 
-            export var_cosmosDb_key=$(az cosmosdb keys list \
-                --name ${var_cosmosDb_accountName} \
-                --resource-group ${var_rgName} \
-                --subscription ${AZURE_SUBSCRIPTION_ID} \
-                --query primaryMasterKey \
-                -o tsv)
-            if [ -z "${var_cosmosDb_key}" ]; then
-                echo "✗ ERROR: Failed to resolve Cosmos DB primary key for post-deployment configuration" >&2
-                exit 1
-            fi
+            if [ "${var_authenticationType}" = "key" ]; then
+                export var_cosmosDb_key=$(az cosmosdb keys list \
+                    --name ${var_cosmosDb_accountName} \
+                    --resource-group ${var_rgName} \
+                    --subscription ${AZURE_SUBSCRIPTION_ID} \
+                    --query primaryMasterKey \
+                    -o tsv)
+                if [ -z "${var_cosmosDb_key}" ]; then
+                    echo "✗ ERROR: Failed to resolve Cosmos DB primary key for post-deployment configuration" >&2
+                    exit 1
+                fi
 
-            if test_cosmos_runner_access; then
-                echo "✓ Deployment runner already has CosmosDB data-plane access"
+                if [ "${var_enableIl5Profile}" = "true" ] || [ "${var_forceDisablePublicNetworkAccess}" = "true" ]; then
+                    echo "ℹ Skipping deployment-runner Cosmos firewall mutation for IL5/no-public profile"
+                else
+                    if test_cosmos_runner_access; then
+                        echo "✓ Deployment runner already has CosmosDB data-plane access"
+                    else
+                        ensure_cosmos_runner_access
+                    fi
+                fi
             else
-                ensure_cosmos_runner_access
+                echo "ℹ Skipping Cosmos key retrieval and firewall mutation for managed identity authentication"
             fi
 
             echo ""
@@ -463,24 +473,30 @@ hooks:
             }
             Write-Host "✓ Dependencies installed successfully"
 
-            $cosmosDbKeyOutput = az cosmosdb keys list --name $accountName --resource-group $rgName --subscription $subscriptionId --query primaryMasterKey -o tsv 2>&1 | Out-String
-            if ($LASTEXITCODE -ne 0) {
-                if ($cosmosDbKeyOutput -match 'AADSTS50076|multi-factor authentication|claims challenge') {
-                    throw "Azure CLI requires multi-factor authentication before it can read the Cosmos DB primary key. Run 'az login --scope https://management.azure.com//.default' and rerun 'azd provision' or 'azd up'."
+            if ($env:var_authenticationType -eq 'key') {
+                $cosmosDbKeyOutput = az cosmosdb keys list --name $accountName --resource-group $rgName --subscription $subscriptionId --query primaryMasterKey -o tsv 2>&1 | Out-String
+                if ($LASTEXITCODE -ne 0) {
+                    if ($cosmosDbKeyOutput -match 'AADSTS50076|multi-factor authentication|claims challenge') {
+                        throw "Azure CLI requires multi-factor authentication before it can read the Cosmos DB primary key. Run 'az login --scope https://management.azure.com//.default' and rerun 'azd provision' or 'azd up'."
+                    }
+
+                    throw "Failed to resolve the Cosmos DB primary key for post-deployment configuration.`n$cosmosDbKeyOutput"
                 }
 
-                throw "Failed to resolve the Cosmos DB primary key for post-deployment configuration.`n$cosmosDbKeyOutput"
-            }
+                $env:var_cosmosDb_key = $cosmosDbKeyOutput.Trim()
+                if ([string]::IsNullOrWhiteSpace($env:var_cosmosDb_key)) {
+                    throw 'Failed to resolve the Cosmos DB primary key for post-deployment configuration.'
+                }
 
-            $env:var_cosmosDb_key = $cosmosDbKeyOutput.Trim()
-            if ([string]::IsNullOrWhiteSpace($env:var_cosmosDb_key)) {
-                throw 'Failed to resolve the Cosmos DB primary key for post-deployment configuration.'
-            }
-
-            if (Test-CosmosRunnerAccess) {
-                Write-Host "✓ Deployment runner already has CosmosDB data-plane access"
+                if ($env:var_enableIl5Profile -eq 'true' -or $env:var_forceDisablePublicNetworkAccess -eq 'true') {
+                    Write-Host "ℹ Skipping deployment-runner Cosmos firewall mutation for IL5/no-public profile"
+                } elseif (Test-CosmosRunnerAccess) {
+                    Write-Host "✓ Deployment runner already has CosmosDB data-plane access"
+                } else {
+                    Ensure-CosmosRunnerAccess -AccountName $accountName -ResourceGroupName $rgName -SubscriptionId $subscriptionId
+                }
             } else {
-                Ensure-CosmosRunnerAccess -AccountName $accountName -ResourceGroupName $rgName -SubscriptionId $subscriptionId
+                Write-Host "ℹ Skipping Cosmos key retrieval and firewall mutation for managed identity authentication"
             }
 
             Write-Host ""
@@ -754,61 +770,9 @@ hooks:
         echo "POST-UP: Final configuration"
         echo "========================================"
 
-        if [ "${var_enablePrivateNetworking}" = "true" ]; then
-            echo ""
-            echo "Configuring private networking..."
-
-            echo ""
-            echo "[1/4] Disabling public network access for CosmosDB..."
-            if az cosmosdb update --name ${var_cosmosDb_accountName} \
-                --resource-group ${var_rgName} \
-                --public-network-access Disabled > /dev/null; then
-                echo "✓ CosmosDB public access disabled"
-            else
-                echo "✗ ERROR: Failed to disable CosmosDB public access" >&2
-                exit 1
-            fi
-
-            echo ""
-            echo "[2/4] Disabling public network access for Key Vault..."
-            if az keyvault update --name ${var_keyVaultName} \
-                --resource-group ${var_rgName} \
-                --public-network-access Disabled > /dev/null; then
-                echo "✓ Key Vault public access disabled"
-            else
-                echo "✗ ERROR: Failed to disable Key Vault public access" >&2
-                exit 1
-            fi
-
-            echo ""
-            echo "[3/4] Disabling public network access for Azure Container Registry..."
-            if az acr update --name ${var_acrName} \
-                --resource-group ${var_rgName} \
-                --public-network-enabled false > /dev/null; then
-                echo "✓ ACR public access disabled"
-            else
-                echo "✗ ERROR: Failed to disable ACR public access" >&2
-                exit 1
-            fi
-
-            echo ""
-            echo "[4/4] Disabling public network access for Web Application..."
-            if az resource update --name ${var_webService} \
-                --resource-group ${var_rgName} \
-                --resource-type "Microsoft.Web/sites" \
-                --set properties.publicNetworkAccess=Disabled; then
-                echo "✓ Web Application public access disabled"
-            else
-                echo "✗ ERROR: Failed to disable Web Application public access" >&2
-                exit 1
-            fi
-
-            echo ""
-            echo "✓ Private networking configured successfully"
-        else
-            echo ""
-            echo "ℹ Skipping private networking configuration (var_enablePrivateNetworking is not true)"
-        fi
+        echo ""
+        echo "ℹ No network security mutations are performed in POST-UP."
+        echo "ℹ Public network access controls are enforced in IaC during provisioning."
 
         echo ""
         echo "========================================"
@@ -875,48 +839,9 @@ hooks:
         Write-Host "POST-UP: Final configuration"
         Write-Host "========================================"
 
-        if ($env:var_enablePrivateNetworking -eq 'true') {
-            Write-Host ""
-            Write-Host "Configuring private networking..."
-
-            Write-Host ""
-            Write-Host "[1/4] Disabling public network access for CosmosDB..."
-            az cosmosdb update --name $env:var_cosmosDb_accountName --resource-group $rgName --subscription $subscriptionId --public-network-access Disabled > $null
-            if ($LASTEXITCODE -ne 0) {
-                throw 'Failed to disable CosmosDB public access.'
-            }
-            Write-Host "✓ CosmosDB public access disabled"
-
-            Write-Host ""
-            Write-Host "[2/4] Disabling public network access for Key Vault..."
-            az keyvault update --name $env:var_keyVaultName --resource-group $rgName --subscription $subscriptionId --public-network-access Disabled > $null
-            if ($LASTEXITCODE -ne 0) {
-                throw 'Failed to disable Key Vault public access.'
-            }
-            Write-Host "✓ Key Vault public access disabled"
-
-            Write-Host ""
-            Write-Host "[3/4] Disabling public network access for Azure Container Registry..."
-            az acr update --name $env:var_acrName --resource-group $rgName --subscription $subscriptionId --public-network-enabled false > $null
-            if ($LASTEXITCODE -ne 0) {
-                throw 'Failed to disable ACR public access.'
-            }
-            Write-Host "✓ ACR public access disabled"
-
-            Write-Host ""
-            Write-Host "[4/4] Disabling public network access for Web Application..."
-            az resource update --name $env:var_webService --resource-group $rgName --subscription $subscriptionId --resource-type Microsoft.Web/sites --set properties.publicNetworkAccess=Disabled | Out-Null
-            if ($LASTEXITCODE -ne 0) {
-                throw 'Failed to disable Web Application public access.'
-            }
-            Write-Host "✓ Web Application public access disabled"
-
-            Write-Host ""
-            Write-Host "✓ Private networking configured successfully"
-        } else {
-            Write-Host ""
-            Write-Host "Skipping private networking configuration (var_enablePrivateNetworking is not true)"
-        }
+        Write-Host ""
+        Write-Host "ℹ No network security mutations are performed in POST-UP."
+        Write-Host "ℹ Public network access controls are enforced in IaC during provisioning."
 
         Write-Host ""
         Write-Host "========================================"

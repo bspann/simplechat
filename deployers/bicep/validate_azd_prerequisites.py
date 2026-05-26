@@ -126,15 +126,52 @@ def _ensure_runner_ip_is_allowed(enable_private_networking: bool) -> None:
 
 def main() -> int:
     enable_private_networking = _to_bool(_get_env('AZURE_ENV_ENABLE_PRIVATE_NETWORKING', 'ENABLE_PRIVATE_NETWORKING'))
+    enable_il5_profile = _to_bool(_get_env('AZURE_ENV_ENABLE_IL5_PROFILE', 'ENABLE_IL5_PROFILE'))
+    force_disable_public_network_access = _to_bool(
+        _get_env('AZURE_ENV_FORCE_DISABLE_PUBLIC_NETWORK_ACCESS', 'FORCE_DISABLE_PUBLIC_NETWORK_ACCESS')
+    )
+    authentication_type = (_get_env('AZURE_ENV_AUTHENTICATION_TYPE', 'AUTHENTICATION_TYPE') or '').strip().lower()
+    enable_diag_logging = _to_bool(_get_env('AZURE_ENV_ENABLE_DIAG_LOGGING', 'ENABLE_DIAG_LOGGING'))
+    deploy_redis_cache = _to_bool(_get_env('AZURE_ENV_DEPLOY_REDIS_CACHE', 'DEPLOY_REDIS_CACHE'))
     existing_vnet_id = _get_env('AZURE_ENV_EXISTING_VNET_RESOURCE_ID', 'EXISTING_VNET_RESOURCE_ID').strip()
     app_subnet_id = _get_env('AZURE_ENV_EXISTING_APP_SERVICE_SUBNET_RESOURCE_ID', 'EXISTING_APP_SERVICE_SUBNET_RESOURCE_ID').strip()
     pe_subnet_id = _get_env('AZURE_ENV_EXISTING_PRIVATE_ENDPOINT_SUBNET_RESOURCE_ID', 'EXISTING_PRIVATE_ENDPOINT_SUBNET_RESOURCE_ID').strip()
     private_dns_raw = _get_env('AZURE_ENV_PRIVATE_DNS_ZONE_CONFIGS', 'PRIVATE_DNS_ZONE_CONFIGS')
 
+    if enable_il5_profile:
+        if authentication_type != 'managed_identity':
+            print(
+                'ERROR: IL5 profile requires AUTHENTICATION_TYPE=managed_identity.',
+                file=sys.stderr,
+            )
+            return 1
+
+        if not enable_diag_logging:
+            print(
+                'ERROR: IL5 profile requires ENABLE_DIAG_LOGGING=true.',
+                file=sys.stderr,
+            )
+            return 1
+
+        if deploy_redis_cache:
+            print(
+                'ERROR: IL5 profile currently requires DEPLOY_REDIS_CACHE=false (private networking path for Redis is not yet enforced).',
+                file=sys.stderr,
+            )
+            return 1
+
+        if not enable_private_networking and not force_disable_public_network_access:
+            print(
+                'ERROR: IL5 profile requires private networking and/or FORCE_DISABLE_PUBLIC_NETWORK_ACCESS=true.',
+                file=sys.stderr,
+            )
+            return 1
+
     if not enable_private_networking:
         return 0
 
-    _ensure_runner_ip_is_allowed(enable_private_networking)
+    if not enable_il5_profile and authentication_type == 'key':
+        _ensure_runner_ip_is_allowed(enable_private_networking)
 
     dns_config, dns_error = _parse_private_dns(private_dns_raw)
     if dns_error:
@@ -167,6 +204,22 @@ def main() -> int:
             print('', file=sys.stderr)
             print('Pause and supply the missing subnet resource IDs before running azd again.', file=sys.stderr)
             return 1
+    elif app_subnet_id or pe_subnet_id:
+        _print_header('PRIVATE NETWORKING PREREQUISITES: EXISTING SUBNET IDS PROVIDED')
+        print('Detected existing subnet inputs without EXISITING_VNET_RESOURCE_ID.')
+        print('Deployment can infer the VNet from subnet IDs, but both subnet IDs are required together.')
+
+        missing = []
+        if not app_subnet_id:
+            missing.append('AZURE_ENV_EXISTING_APP_SERVICE_SUBNET_RESOURCE_ID')
+        if not pe_subnet_id:
+            missing.append('AZURE_ENV_EXISTING_PRIVATE_ENDPOINT_SUBNET_RESOURCE_ID')
+
+        if missing:
+            print('ERROR: Existing subnet-based VNet inference requires both subnet IDs:', file=sys.stderr)
+            for item in missing:
+                print(f'- {item}', file=sys.stderr)
+            return 1
     else:
         _print_header('PRIVATE NETWORKING PREREQUISITES: NEW VNET WILL BE CREATED')
         print('You selected private networking without an existing VNet resource ID.')
@@ -196,6 +249,13 @@ def main() -> int:
             else:
                 print(f'  - VNet link will NOT be created automatically for {zone_name}')
                 print('    Ensure the zone is already linked to the target VNet, or name resolution will fail.')
+
+            if enable_il5_profile and zone_resource_id and not create_vnet_link:
+                print(
+                    f"ERROR: IL5 profile requires createVNetLink=true for reused DNS zone config '{zone_name}'.",
+                    file=sys.stderr,
+                )
+                return 1
 
     print('')
     print('Required private DNS coverage commonly includes:')

@@ -3,10 +3,13 @@ targetScope = 'resourceGroup'
 param location string
 param appName string
 param environment string
+param resourceName string = ''
 param tags object
 
 param enableDiagLogging bool
 param logAnalyticsId string
+
+var resolvedAppServicePlanName = empty(resourceName) ? toLower('${appName}-${environment}-asp') : toLower(resourceName)
 
 // Import diagnostic settings configurations
 module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
@@ -15,7 +18,7 @@ module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
 
 // add app service plan
 resource appServicePlan 'Microsoft.Web/serverfarms@2022-03-01' = {
-  name: toLower('${appName}-${environment}-asp')
+  name: resolvedAppServicePlanName
   location: location
   sku: {
     name: 'P1v3'

@@ -3,6 +3,7 @@ targetScope = 'resourceGroup'
 param location string
 param appName string
 param environment string
+param webAppName string = ''
 param tags object
 
 param enableDiagLogging bool
@@ -26,7 +27,10 @@ param authenticationType string
 param enterpriseAppClientSecret string = ''
 param keyVaultUri string
 param enablePrivateNetworking bool
+param enforceNoPublicNetworkAccess bool = false
 param appServiceSubnetId string = ''
+
+var resolvedWebAppName = empty(webAppName) ? toLower('${appName}-${environment}-app') : toLower(webAppName)
 
 // --- Custom Azure Environment Parameters (for 'custom' azureEnvironment) ---
 @description('Custom blob storage URL suffix, e.g. blob.core.usgovcloudapi.net')
@@ -75,7 +79,7 @@ var acrDomain = az.environment().suffixes.acrLoginServer
 
 // add web app
 resource webApp 'Microsoft.Web/sites@2022-03-01' = {
-  name: toLower('${appName}-${environment}-app')
+  name: resolvedWebAppName
   location: location
   // This module deploys a Linux container App Service.
   // Gunicorn startup comes from the container image entrypoint,
@@ -85,7 +89,7 @@ resource webApp 'Microsoft.Web/sites@2022-03-01' = {
     serverFarmId: appServicePlanId
 
     virtualNetworkSubnetId: appServiceSubnetId != '' ? appServiceSubnetId : null
-    publicNetworkAccess: 'Enabled' // configuration is set in post provision step in azure.yaml with post deployment script
+    publicNetworkAccess: (enablePrivateNetworking || enforceNoPublicNetworkAccess) ? 'Disabled' : 'Enabled'
     vnetImagePullEnabled: enablePrivateNetworking ? true : false
      
     siteConfig: {

@@ -3,10 +3,16 @@ targetScope = 'resourceGroup'
 param location string
 param appName string
 param environment string
+param resourceName string = ''
 param tags object
 
 param enableDiagLogging bool
 param logAnalyticsId string
+
+param enablePrivateNetworking bool = false
+param enforceNoPublicNetworkAccess bool = false
+
+var resolvedKeyVaultName = empty(resourceName) ? toLower('${appName}-${environment}-kv') : toLower(resourceName)
 
 // Import diagnostic settings configurations
 module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
@@ -15,7 +21,7 @@ module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
 
 // key vault resource 
 resource kv 'Microsoft.KeyVault/vaults@2024-11-01' = {
-  name: toLower('${appName}-${environment}-kv')
+  name: resolvedKeyVaultName
   location: location
   properties: {
     tenantId: subscription().tenantId
@@ -27,7 +33,7 @@ resource kv 'Microsoft.KeyVault/vaults@2024-11-01' = {
     enabledForDeployment: false
     enabledForDiskEncryption: false
     enabledForTemplateDeployment: false
-    publicNetworkAccess: 'Enabled'  // configuration is set in post provision step in azure.yaml with post deployment script
+    publicNetworkAccess: (enablePrivateNetworking || enforceNoPublicNetworkAccess) ? 'Disabled' : 'Enabled'
     enableRbacAuthorization: true
   }
   tags: tags

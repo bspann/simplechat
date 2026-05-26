@@ -7,7 +7,9 @@ param tags object
 param enableDiagLogging bool
 param logAnalyticsId string
 
+param authenticationType string = 'key'
 param enablePrivateNetworking bool
+param enforceNoPublicNetworkAccess bool = false
 param allowedIpAddresses array = []
 
 // Import diagnostic settings configurations
@@ -24,8 +26,8 @@ resource acr 'Microsoft.ContainerRegistry/registries@2025-04-01' = {
     name: enablePrivateNetworking ? 'Premium' : 'Standard'
   }
   properties: {
-    adminUserEnabled: true
-    publicNetworkAccess: 'Enabled'  // configuration is set in post provision step in azure.yaml with post deployment script
+    adminUserEnabled: (authenticationType == 'managed_identity' || enforceNoPublicNetworkAccess) ? false : true
+    publicNetworkAccess: (enablePrivateNetworking || enforceNoPublicNetworkAccess) ? 'Disabled' : 'Enabled'
     networkRuleBypassOptions: enablePrivateNetworking ? 'AzureServices' : 'None'
     networkRuleSet: enablePrivateNetworking ? {
       defaultAction: 'Allow'

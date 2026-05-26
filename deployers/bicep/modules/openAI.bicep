@@ -3,6 +3,7 @@ targetScope = 'resourceGroup'
 param location string
 param appName string
 param environment string
+param resourceName string = ''
 param tags object
 
 param enableDiagLogging bool
@@ -21,6 +22,7 @@ param enablePrivateNetworking bool
 var useExistingOpenAIEndpoint = !empty(existingOpenAIEndpoint)
 var resolvedOpenAIResourceGroup = useExistingOpenAIEndpoint ? existingOpenAIResourceGroup : resourceGroup().name
 var resolvedOpenAISubscriptionId = useExistingOpenAIEndpoint ? existingOpenAISubscriptionId : subscription().subscriptionId
+var resolvedOpenAIName = empty(resourceName) ? toLower('${appName}-${environment}-openai') : toLower(resourceName)
 
 // Import diagnostic settings configurations
 module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
@@ -29,7 +31,7 @@ module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
 
 // deploy new Azure OpenAI Resource
 resource openAI 'Microsoft.CognitiveServices/accounts@2024-10-01' = if (!useExistingOpenAIEndpoint) {
-  name: toLower('${appName}-${environment}-openai')
+  name: resolvedOpenAIName
   location: location
   kind: 'OpenAI'
   sku: {
@@ -40,7 +42,7 @@ resource openAI 'Microsoft.CognitiveServices/accounts@2024-10-01' = if (!useExis
   }
   properties: {
     publicNetworkAccess: enablePrivateNetworking ? 'Disabled' : 'Enabled'
-    customSubDomainName: toLower('${appName}-${environment}-openai')
+    customSubDomainName: resolvedOpenAIName
   }
   tags: tags
 }

@@ -3,10 +3,13 @@ targetScope = 'resourceGroup'
 param location string
 param appName string
 param environment string
+param resourceName string = ''
 param tags object
 
 param enableDiagLogging bool
 param logAnalyticsId string
+
+var resolvedRedisCacheName = empty(resourceName) ? toLower('${appName}-${environment}-redis') : toLower(resourceName)
 
 // Import diagnostic settings configurations
 module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
@@ -15,7 +18,7 @@ module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
 
 // deploy redis cache if required
 resource redisCache 'Microsoft.Cache/Redis@2024-11-01' = {
-  name: toLower('${appName}-${environment}-redis')
+  name: resolvedRedisCacheName
   location: location
   properties: {
     sku: {

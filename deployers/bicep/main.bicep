@@ -34,6 +34,22 @@ param appName string
 @maxLength(10)
 param environment string
 
+@description('''Optional system name for customer naming conventions.
+- Leave blank to use default naming behavior''')
+param systemName string = ''
+
+@description('''Optional region short code for customer naming conventions (for example: ugva, usea).
+- Leave blank to use default naming behavior''')
+param regionShort string = ''
+
+@description('''Optional function code for resource group naming convention.
+- Used only when systemName and regionShort are provided''')
+param resourceGroupFunction string = 'app'
+
+@description('''Optional sequence suffix for resource group naming convention.
+- Used only when systemName and regionShort are provided''')
+param resourceGroupSequence string = '001'
+
 @minLength(1)
 @maxLength(64)
 @description('Name of the AZD environment')
@@ -84,6 +100,16 @@ param enableDiagLogging bool
 @description('''Enable private endpoints and virtual network integration for deployed resources. 
 - Default is false''')
 param enablePrivateNetworking bool
+
+@description('''Enable IL5 hardening profile.
+- Enforces private-first posture by disabling public network access on supported services
+- Default is false''')
+param enableIl5Profile bool = false
+
+@description('''Force disable public network access on supported services.
+- Applies regardless of enablePrivateNetworking value
+- Default is false''')
+param forceDisablePublicNetworkAccess bool = false
 
 @description('''Optional existing virtual network resource ID to reuse when private networking is enabled.
 - May reference a virtual network in the same or another resource group or subscription
@@ -200,24 +226,43 @@ param deployVideoIndexerService bool
 //=========================================================
 // variable declarations for the main deployment 
 //=========================================================
-var rgName = '${appName}-${environment}-rg'
+var useCustomRgNaming = !empty(systemName) && !empty(regionShort)
+var namingBase = toLower('${systemName}-${environment}-${regionShort}')
+var namingBaseCompact = toLower(replace('${systemName}${environment}${regionShort}', '-', ''))
+var rgName = useCustomRgNaming
+  ? toLower('rg-${systemName}-${environment}-${regionShort}-${resourceGroupFunction}${resourceGroupSequence}')
+  : '${appName}-${environment}-rg'
 var requiredTags = { application: appName, environment: environment, 'azd-env-name': azdEnvironmentName }
 var tags = union(requiredTags, specialTags)
 var isPublicCloud = scCloudEnvironment == 'public'
 var isUsGovernmentCloud = scCloudEnvironment == 'usgovernment'
 var acrCloudSuffix = isPublicCloud ? '.azurecr.io' : '.azurecr.us'
-var acrName = toLower('${appName}${environment}acr')
+var acrName = useCustomRgNaming ? take('acr${namingBaseCompact}${resourceGroupSequence}', 50) : toLower('${appName}${environment}acr')
 var containerRegistry = '${acrName}${acrCloudSuffix}'
 var containerImageName = '${containerRegistry}/${imageName}'
-var vNetName = '${appName}-${environment}-vnet'
+var vNetName = useCustomRgNaming ? toLower('vnet-${systemName}-${environment}-${regionShort}-net${resourceGroupSequence}') : '${appName}-${environment}-vnet'
+var logAnalyticsName = useCustomRgNaming ? toLower('log-${namingBase}-la${resourceGroupSequence}') : ''
+var applicationInsightsName = useCustomRgNaming ? toLower('appi-${namingBase}-ai${resourceGroupSequence}') : ''
+var keyVaultName = useCustomRgNaming ? toLower('kv-${namingBase}-kv${resourceGroupSequence}') : ''
+var cosmosDbName = useCustomRgNaming ? toLower('cosmos-${namingBase}-db${resourceGroupSequence}') : ''
+var searchServiceName = useCustomRgNaming ? toLower('srch-${namingBase}-search${resourceGroupSequence}') : ''
+var docIntelName = useCustomRgNaming ? toLower('doci-${namingBase}-doc${resourceGroupSequence}') : ''
+var storageAccountName = useCustomRgNaming ? take('st${namingBaseCompact}${resourceGroupSequence}', 24) : toLower('${appName}${environment}sa')
+var openAIName = useCustomRgNaming ? toLower('oai-${namingBase}-openai${resourceGroupSequence}') : ''
+var appServicePlanName = useCustomRgNaming ? toLower('asp-${namingBase}-asp${resourceGroupSequence}') : ''
+var appServiceName = useCustomRgNaming ? toLower('app-${namingBase}-app${resourceGroupSequence}') : ''
+var contentSafetyName = useCustomRgNaming ? toLower('cs-${namingBase}-contentsafety${resourceGroupSequence}') : ''
+var redisCacheName = useCustomRgNaming ? toLower('redis-${namingBase}-redis${resourceGroupSequence}') : ''
+var speechServiceName = useCustomRgNaming ? toLower('speech-${namingBase}-speech${resourceGroupSequence}') : ''
+var videoIndexerName = useCustomRgNaming ? toLower('video-${namingBase}-video${resourceGroupSequence}') : ''
 var normalizedLocation = toLower(replace(location, ' ', ''))
 var resolvedOpenAIDeploymentType = isUsGovernmentCloud ? 'Standard' : openAIDeploymentType
 var defaultGptModels = [
   {
     modelName: 'gpt-4o'
-    modelVersion: isUsGovernmentCloud ? '2024-05-13' : '2024-11-20'
+    modelVersion: '2024-11-20'
     skuName: resolvedOpenAIDeploymentType
-    skuCapacity: 100
+    skuCapacity: isUsGovernmentCloud ? 20 : 100
   }
 ]
 var defaultEmbeddingModels = isUsGovernmentCloud
@@ -226,7 +271,7 @@ var defaultEmbeddingModels = isUsGovernmentCloud
         modelName: normalizedLocation == 'usgovvirginia' ? 'text-embedding-ada-002' : 'text-embedding-3-small'
         modelVersion: normalizedLocation == 'usgovvirginia' ? '2' : '1'
         skuName: resolvedOpenAIDeploymentType
-        skuCapacity: 100
+        skuCapacity: isUsGovernmentCloud ? 20 : 100
       }
     ]
   : [
@@ -234,11 +279,11 @@ var defaultEmbeddingModels = isUsGovernmentCloud
         modelName: 'text-embedding-3-small'
         modelVersion: '1'
         skuName: resolvedOpenAIDeploymentType
-        skuCapacity: 100
+        skuCapacity: isUsGovernmentCloud ? 20 : 100
       }
     ]
-var resolvedGptModels = empty(gptModels) ? defaultGptModels : gptModels
-var resolvedEmbeddingModels = empty(embeddingModels) ? defaultEmbeddingModels : embeddingModels
+var resolvedGptModels = isUsGovernmentCloud ? defaultGptModels : (empty(gptModels) ? defaultGptModels : gptModels)
+var resolvedEmbeddingModels = isUsGovernmentCloud ? defaultEmbeddingModels : (empty(embeddingModels) ? defaultEmbeddingModels : embeddingModels)
 var resolvedVideoIndexerArmApiVersion = scCloudEnvironment == 'usgovernment'
   ? '2024-01-01'
   : (scCloudEnvironment == 'custom' && !empty(customVideoIndexerArmApiVersion) ? customVideoIndexerArmApiVersion : '2025-04-01')
@@ -252,6 +297,10 @@ var hasExistingPrivateEndpointSubnetId = !empty(existingPrivateEndpointSubnetId)
 var inferredVirtualNetworkId = hasExistingAppServiceSubnetId ? split(existingAppServiceSubnetId, '/subnets/')[0] : (hasExistingPrivateEndpointSubnetId ? split(existingPrivateEndpointSubnetId, '/subnets/')[0] : '')
 var resolvedExistingVirtualNetworkId = !empty(existingVirtualNetworkId) ? existingVirtualNetworkId : inferredVirtualNetworkId
 var useExistingVirtualNetwork = enablePrivateNetworking && (!empty(resolvedExistingVirtualNetworkId) || hasExistingAppServiceSubnetId || hasExistingPrivateEndpointSubnetId)
+var resolvedAuthenticationType = enableIl5Profile ? 'managed_identity' : authenticationType
+var resolvedEnableDiagLogging = enableIl5Profile ? true : enableDiagLogging
+var resolvedDeployRedisCache = enableIl5Profile ? false : deployRedisCache
+var enforceNoPublicNetworkAccess = enableIl5Profile || forceDisablePublicNetworkAccess
 var allowedIpsForCosmos = union(['0.0.0.0'], allowedIpAddressesArray)
 var cosmosDbIpRules = [for ip in allowedIpsForCosmos: {
   ipAddressOrRange: ip
@@ -296,7 +345,7 @@ module virtualNetwork 'modules/virtualNetwork.bicep' = if (enablePrivateNetworki
       {
         name: 'PrivateEndpoints' // this subnet name must be present if private endpoints are to be used
         addressPrefix: '10.0.2.0/24'
-        enablePrivateEndpointNetworkPolicies: true
+        enablePrivateEndpointNetworkPolicies: false
         enablePrivateLinkServiceNetworkPolicies: true
       }
     ]
@@ -314,6 +363,7 @@ module logAnalytics 'modules/logAnalyticsWorkspace.bicep' = {
     location: location
     appName: appName
     environment: environment
+    resourceName: logAnalyticsName
     tags: tags
   }
 }
@@ -328,6 +378,7 @@ module applicationInsights 'modules/applicationInsights.bicep' = {
     location: location
     appName: appName
     environment: environment
+    resourceName: applicationInsightsName
     tags: tags
     logAnalyticsId: logAnalytics.outputs.logAnalyticsId
   }
@@ -343,9 +394,12 @@ module keyVault 'modules/keyVault.bicep' = {
     location: location
     appName: appName
     environment: environment
+    resourceName: keyVaultName
     tags: tags
-    enableDiagLogging: enableDiagLogging
+    enableDiagLogging: resolvedEnableDiagLogging
     logAnalyticsId: logAnalytics.outputs.logAnalyticsId
+    enablePrivateNetworking: enablePrivateNetworking
+    enforceNoPublicNetworkAccess: enforceNoPublicNetworkAccess
   }
 }
 
@@ -372,11 +426,13 @@ module cosmosDB 'modules/cosmosDb.bicep' = {
     location: location
     appName: appName
     environment: environment
+    resourceName: cosmosDbName
     tags: tags
-    enableDiagLogging: enableDiagLogging
+    enableDiagLogging: resolvedEnableDiagLogging
     logAnalyticsId: logAnalytics.outputs.logAnalyticsId
 
     enablePrivateNetworking: enablePrivateNetworking
+    enforceNoPublicNetworkAccess: enforceNoPublicNetworkAccess
     allowedIpAddresses: cosmosDbIpRules
   }
 }
@@ -391,10 +447,12 @@ module acr 'modules/azureContainerRegistry.bicep' = {
     location: location
     acrName: acrName
     tags: tags
-    enableDiagLogging: enableDiagLogging
+    enableDiagLogging: resolvedEnableDiagLogging
     logAnalyticsId: logAnalytics.outputs.logAnalyticsId
 
+    authenticationType: resolvedAuthenticationType
     enablePrivateNetworking: enablePrivateNetworking
+    enforceNoPublicNetworkAccess: enforceNoPublicNetworkAccess
     allowedIpAddresses: acrIpRules
   }
 }
@@ -409,8 +467,9 @@ module searchService 'modules/search.bicep' = {
     location: location
     appName: appName
     environment: environment
+    resourceName: searchServiceName
     tags: tags
-    enableDiagLogging: enableDiagLogging
+    enableDiagLogging: resolvedEnableDiagLogging
     logAnalyticsId: logAnalytics.outputs.logAnalyticsId
 
     enablePrivateNetworking: enablePrivateNetworking
@@ -427,8 +486,9 @@ module docIntel 'modules/documentIntelligence.bicep' = {
     location: location
     appName: appName
     environment: environment
+    resourceName: docIntelName
     tags: tags
-    enableDiagLogging: enableDiagLogging
+    enableDiagLogging: resolvedEnableDiagLogging
     logAnalyticsId: logAnalytics.outputs.logAnalyticsId
 
     enablePrivateNetworking: enablePrivateNetworking
@@ -445,12 +505,13 @@ module storageAccount 'modules/storageAccount.bicep' = {
     location: location
     appName: appName
     environment: environment
+    storageAccountName: storageAccountName
     tags: tags
-    enableDiagLogging: enableDiagLogging
+    enableDiagLogging: resolvedEnableDiagLogging
     logAnalyticsId: logAnalytics.outputs.logAnalyticsId
 
     keyVault: keyVault.outputs.keyVaultName
-    authenticationType: authenticationType
+    authenticationType: resolvedAuthenticationType
     configureApplicationPermissions: configureApplicationPermissions
 
     enablePrivateNetworking: enablePrivateNetworking
@@ -467,8 +528,9 @@ module openAI 'modules/openAI.bicep' = {
     location: location
     appName: appName
     environment: environment
+    resourceName: openAIName
     tags: tags
-    enableDiagLogging: enableDiagLogging
+    enableDiagLogging: resolvedEnableDiagLogging
     logAnalyticsId: logAnalytics.outputs.logAnalyticsId
 
     existingOpenAIEndpoint: existingOpenAIEndpoint
@@ -492,8 +554,9 @@ module appServicePlan 'modules/appServicePlan.bicep' = {
     location: location
     appName: appName
     environment: environment
+    resourceName: appServicePlanName
     tags: tags
-    enableDiagLogging: enableDiagLogging
+    enableDiagLogging: resolvedEnableDiagLogging
     logAnalyticsId: logAnalytics.outputs.logAnalyticsId
   }
 }
@@ -508,9 +571,10 @@ module appService 'modules/appService.bicep' = {
     location: location
     appName: appName
     environment: environment
+    webAppName: appServiceName
     tags: tags
     acrName: acr.outputs.acrName
-    enableDiagLogging: enableDiagLogging
+    enableDiagLogging: resolvedEnableDiagLogging
     logAnalyticsId: logAnalytics.outputs.logAnalyticsId
     appServicePlanId: appServicePlan.outputs.appServicePlanId
     containerImageName: containerImageName
@@ -524,10 +588,11 @@ module appService 'modules/appService.bicep' = {
     appInsightsName: applicationInsights.outputs.appInsightsName
     enterpriseAppClientId: enterpriseAppClientId
     enterpriseAppClientSecret: enterpriseAppClientSecret
-    authenticationType: authenticationType
+    authenticationType: resolvedAuthenticationType
     keyVaultUri: keyVault.outputs.keyVaultUri
 
     enablePrivateNetworking: enablePrivateNetworking
+    enforceNoPublicNetworkAccess: enforceNoPublicNetworkAccess
     appServiceSubnetId: resolvedAppServiceSubnetId
 
     // --- Custom Azure Environment Parameters (for 'custom' azureEnvironment) ---
@@ -555,8 +620,9 @@ module contentSafety 'modules/contentSafety.bicep' = if (deployContentSafety) {
     location: location
     appName: appName
     environment: environment
+    resourceName: contentSafetyName
     tags: tags
-    enableDiagLogging: enableDiagLogging
+    enableDiagLogging: resolvedEnableDiagLogging
     logAnalyticsId: logAnalytics.outputs.logAnalyticsId
 
     enablePrivateNetworking: enablePrivateNetworking
@@ -566,15 +632,16 @@ module contentSafety 'modules/contentSafety.bicep' = if (deployContentSafety) {
 //=========================================================
 // Create Optional Resource - Redis Cache
 //=========================================================
-module redisCache 'modules/redisCache.bicep' = if (deployRedisCache) {
+module redisCache 'modules/redisCache.bicep' = if (resolvedDeployRedisCache) {
   name: 'redisCache'
   scope: rg
   params: {
     location: location
     appName: appName
     environment: environment
+    resourceName: redisCacheName
     tags: tags
-    enableDiagLogging: enableDiagLogging
+    enableDiagLogging: resolvedEnableDiagLogging
     logAnalyticsId: logAnalytics.outputs.logAnalyticsId
 
     //enablePrivateNetworking: enablePrivateNetworking
@@ -591,8 +658,9 @@ module speechService 'modules/speechService.bicep' = if (deploySpeechService) {
     location: location
     appName: appName
     environment: environment
+    resourceName: speechServiceName
     tags: tags
-    enableDiagLogging: enableDiagLogging
+    enableDiagLogging: resolvedEnableDiagLogging
     logAnalyticsId: logAnalytics.outputs.logAnalyticsId
 
     enablePrivateNetworking: enablePrivateNetworking
@@ -609,8 +677,9 @@ module videoIndexerService 'modules/videoIndexer.bicep' = if (deployVideoIndexer
     location: location
     appName: appName
     environment: environment
+    resourceName: videoIndexerName
     tags: tags
-    enableDiagLogging: enableDiagLogging
+    enableDiagLogging: resolvedEnableDiagLogging
     logAnalyticsId: logAnalytics.outputs.logAnalyticsId
 
     storageAccount: storageAccount.outputs.name
@@ -630,7 +699,7 @@ module setPermissions 'modules/setPermissions.bicep' = if (configureApplicationP
   params: {
 
     webAppName: appService.outputs.name
-    authenticationType: authenticationType
+    authenticationType: resolvedAuthenticationType
     enterpriseAppServicePrincipalId: enterpriseAppServicePrincipalId
     keyVaultName: keyVault.outputs.keyVaultName
     cosmosDBName: cosmosDB.outputs.cosmosDbName
@@ -645,7 +714,7 @@ module setPermissions 'modules/setPermissions.bicep' = if (configureApplicationP
     #disable-next-line BCP318 // expect one value to be null
     speechServiceName: deploySpeechService ? speechService.outputs.speechServiceName : ''
     #disable-next-line BCP318 // expect one value to be null
-    redisCacheName: deployRedisCache ? redisCache.outputs.redisCacheName : ''
+    redisCacheName: resolvedDeployRedisCache ? redisCache.outputs.redisCacheName : ''
     #disable-next-line BCP318 // expect one value to be null
     contentSafetyName: deployContentSafety ? contentSafety.outputs.contentSafetyName : ''
     #disable-next-line BCP318 // expect one value to be null
@@ -667,8 +736,8 @@ module privateNetworking 'modules/privateNetworking.bicep' = if (enablePrivateNe
     privateDnsZoneConfigs: privateDnsZoneConfigs
 
     location: location
-    appName: appName
-    environment: environment
+    appName: useCustomRgNaming ? systemName : appName
+    environment: useCustomRgNaming ? '${environment}-${regionShort}-${resourceGroupSequence}' : environment
     tags: tags
 
     keyVaultName: keyVault.outputs.keyVaultName
@@ -699,8 +768,8 @@ module privateNetworking 'modules/privateNetworking.bicep' = if (enablePrivateNe
 
 
 // output values required for postprovision script in azure.yaml
-output var_acrName string = toLower('${appName}${environment}acr')
-output var_authenticationType string = toLower(authenticationType)
+output var_acrName string = acrName
+output var_authenticationType string = toLower(resolvedAuthenticationType)
 output var_blobStorageEndpoint string = storageAccount.outputs.endpoint
 output var_configureApplication bool = configureApplicationPermissions
 #disable-next-line BCP318 // expect one value to be null
@@ -717,7 +786,7 @@ output var_openAIResourceGroup string = openAI.outputs.openAIResourceGroup //may
 output var_openAIEmbeddingModels array = resolvedEmbeddingModels
 output var_openAISubscriptionId string = openAI.outputs.openAISubscriptionId
 #disable-next-line BCP318 // expect one value to be null
-output var_redisCacheHostName string = deployRedisCache ? redisCache.outputs.redisCacheHostName : ''
+output var_redisCacheHostName string = resolvedDeployRedisCache ? redisCache.outputs.redisCacheHostName : ''
 output var_rgName string = rgName
 output var_searchServiceEndpoint string = searchService.outputs.searchServiceEndpoint
 #disable-next-line BCP318 // expect one value to be null
@@ -742,4 +811,6 @@ output var_webService string = appService.outputs.name
 
 // output values required for postup script in azure.yaml
 output var_enablePrivateNetworking bool = enablePrivateNetworking
+output var_enableIl5Profile bool = enableIl5Profile
+output var_forceDisablePublicNetworkAccess bool = forceDisablePublicNetworkAccess
 

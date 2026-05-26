@@ -3,12 +3,15 @@ targetScope = 'resourceGroup'
 param location string
 param appName string
 param environment string
+param resourceName string = ''
 param tags object
 
 param enableDiagLogging bool
 param logAnalyticsId string
 
 param enablePrivateNetworking bool
+
+var resolvedSearchServiceName = empty(resourceName) ? toLower('${appName}-${environment}-search') : toLower(resourceName)
 
 // Import diagnostic settings configurations
 module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
@@ -17,7 +20,7 @@ module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
 
 // search service resource
 resource searchService 'Microsoft.Search/searchServices@2025-05-01' = {
-  name: toLower('${appName}-${environment}-search')
+  name: resolvedSearchServiceName
   location: location
   sku: {
     name: 'basic'

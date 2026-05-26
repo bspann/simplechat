@@ -5,8 +5,8 @@
   "metadata": {
     "_generator": {
       "name": "bicep",
-      "version": "0.41.2.15936",
-      "templateHash": "521914542700510995"
+      "version": "0.42.1.51946",
+      "templateHash": "7630027034191909343"
     }
   },
   "parameters": {
@@ -115,6 +115,20 @@
         "description": "Enable private endpoints and virtual network integration for deployed resources. \n- Default is false"
       }
     },
+    "enableIl5Profile": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Enable IL5 hardening profile.\n- Enforces private-first posture by disabling public network access on supported services\n- Default is false"
+      }
+    },
+    "forceDisablePublicNetworkAccess": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Force disable public network access on supported services.\n- Applies regardless of enablePrivateNetworking value\n- Default is false"
+      }
+    },
     "existingVirtualNetworkId": {
       "type": "string",
       "defaultValue": "",
@@ -150,6 +164,20 @@
         "description": "Optional existing Azure OpenAI or Azure AI Foundry OpenAI-compatible endpoint.\n- Leave blank to deploy a new Azure OpenAI resource\n- Public Azure AI Foundry project endpoints are supported for application configuration, but do not support private endpoint automation"
       }
     },
+    "customVideoIndexerArmApiVersion": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Optional Video Indexer ARM API version override for custom cloud deployments.\n- Leave blank to use the cloud default\n- Public defaults to 2025-04-01\n- Azure Government defaults to 2024-01-01"
+      }
+    },
+    "customVideoIndexerEndpoint": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Optional Video Indexer endpoint override for custom cloud deployments.\n- Leave blank to use the public endpoint default"
+      }
+    },
     "existingOpenAIResourceName": {
       "type": "string",
       "defaultValue": "",
@@ -169,13 +197,6 @@
       "defaultValue": "",
       "metadata": {
         "description": "Optional subscription ID for an existing Azure OpenAI resource.\n- Used when reusing a standard Azure OpenAI resource across subscriptions"
-      }
-    },
-    "existingOpenAIKey": {
-      "type": "securestring",
-      "defaultValue": "",
-      "metadata": {
-        "description": "Optional API key for an existing Azure OpenAI or Azure AI Foundry OpenAI-compatible endpoint.\n- Required for key-based authentication when reusing an external endpoint and automatic key retrieval is not available"
       }
     },
     "openAIDeploymentType": {
@@ -321,19 +342,27 @@
     "defaultGptModels": [
       {
         "modelName": "gpt-4o",
-        "modelVersion": "[if(variables('isUsGovernmentCloud'), '2024-05-13', '2024-11-20')]",
+        "modelVersion": "2024-11-20",
         "skuName": "[variables('resolvedOpenAIDeploymentType')]",
-        "skuCapacity": 100
+        "skuCapacity": "[if(variables('isUsGovernmentCloud'), 20, 100)]"
       }
     ],
-    "defaultEmbeddingModels": "[if(variables('isUsGovernmentCloud'), createArray(createObject('modelName', if(equals(variables('normalizedLocation'), 'usgovvirginia'), 'text-embedding-ada-002', 'text-embedding-3-small'), 'modelVersion', if(equals(variables('normalizedLocation'), 'usgovvirginia'), '2', '1'), 'skuName', variables('resolvedOpenAIDeploymentType'), 'skuCapacity', 100)), createArray(createObject('modelName', 'text-embedding-3-small', 'modelVersion', '1', 'skuName', variables('resolvedOpenAIDeploymentType'), 'skuCapacity', 100)))]",
-    "resolvedGptModels": "[if(empty(parameters('gptModels')), variables('defaultGptModels'), parameters('gptModels'))]",
-    "resolvedEmbeddingModels": "[if(empty(parameters('embeddingModels')), variables('defaultEmbeddingModels'), parameters('embeddingModels'))]",
+    "defaultEmbeddingModels": "[if(variables('isUsGovernmentCloud'), createArray(createObject('modelName', if(equals(variables('normalizedLocation'), 'usgovvirginia'), 'text-embedding-ada-002', 'text-embedding-3-small'), 'modelVersion', if(equals(variables('normalizedLocation'), 'usgovvirginia'), '2', '1'), 'skuName', variables('resolvedOpenAIDeploymentType'), 'skuCapacity', if(variables('isUsGovernmentCloud'), 20, 100))), createArray(createObject('modelName', 'text-embedding-3-small', 'modelVersion', '1', 'skuName', variables('resolvedOpenAIDeploymentType'), 'skuCapacity', if(variables('isUsGovernmentCloud'), 20, 100))))]",
+    "resolvedGptModels": "[if(variables('isUsGovernmentCloud'), variables('defaultGptModels'), if(empty(parameters('gptModels')), variables('defaultGptModels'), parameters('gptModels')))]",
+    "resolvedEmbeddingModels": "[if(variables('isUsGovernmentCloud'), variables('defaultEmbeddingModels'), if(empty(parameters('embeddingModels')), variables('defaultEmbeddingModels'), parameters('embeddingModels')))]",
+    "resolvedVideoIndexerArmApiVersion": "[if(equals(variables('scCloudEnvironment'), 'usgovernment'), '2024-01-01', if(and(equals(variables('scCloudEnvironment'), 'custom'), not(empty(parameters('customVideoIndexerArmApiVersion')))), parameters('customVideoIndexerArmApiVersion'), '2025-04-01'))]",
+    "resolvedVideoIndexerEndpoint": "[if(equals(variables('scCloudEnvironment'), 'usgovernment'), 'https://api.videoindexer.ai.azure.us', if(and(equals(variables('scCloudEnvironment'), 'custom'), not(empty(parameters('customVideoIndexerEndpoint')))), parameters('customVideoIndexerEndpoint'), 'https://api.videoindexer.ai'))]",
+    "videoIndexerSupportsOpenAiIntegration": "[equals(variables('resolvedVideoIndexerArmApiVersion'), '2025-04-01')]",
+    "videoIndexerSupportsPrivateEndpoints": "[equals(variables('resolvedVideoIndexerArmApiVersion'), '2025-04-01')]",
     "hasExistingAppServiceSubnetId": "[not(empty(parameters('existingAppServiceSubnetId')))]",
     "hasExistingPrivateEndpointSubnetId": "[not(empty(parameters('existingPrivateEndpointSubnetId')))]",
     "inferredVirtualNetworkId": "[if(variables('hasExistingAppServiceSubnetId'), split(parameters('existingAppServiceSubnetId'), '/subnets/')[0], if(variables('hasExistingPrivateEndpointSubnetId'), split(parameters('existingPrivateEndpointSubnetId'), '/subnets/')[0], ''))]",
     "resolvedExistingVirtualNetworkId": "[if(not(empty(parameters('existingVirtualNetworkId'))), parameters('existingVirtualNetworkId'), variables('inferredVirtualNetworkId'))]",
     "useExistingVirtualNetwork": "[and(parameters('enablePrivateNetworking'), or(or(not(empty(variables('resolvedExistingVirtualNetworkId'))), variables('hasExistingAppServiceSubnetId')), variables('hasExistingPrivateEndpointSubnetId')))]",
+    "resolvedAuthenticationType": "[if(parameters('enableIl5Profile'), 'managed_identity', parameters('authenticationType'))]",
+    "resolvedEnableDiagLogging": "[if(parameters('enableIl5Profile'), true(), parameters('enableDiagLogging'))]",
+    "resolvedDeployRedisCache": "[if(parameters('enableIl5Profile'), false(), parameters('deployRedisCache'))]",
+    "enforceNoPublicNetworkAccess": "[or(parameters('enableIl5Profile'), parameters('forceDisablePublicNetworkAccess'))]",
     "allowedIpsForCosmos": "[union(createArray('0.0.0.0'), variables('allowedIpAddressesArray'))]"
   },
   "resources": {
@@ -393,8 +422,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "493906105301296560"
+              "version": "0.42.1.51946",
+              "templateHash": "2802082052551639526"
             }
           },
           "parameters": {
@@ -509,8 +538,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "3702219330633152864"
+              "version": "0.42.1.51946",
+              "templateHash": "1842671008305650379"
             }
           },
           "parameters": {
@@ -586,8 +615,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "16478820448576828524"
+              "version": "0.42.1.51946",
+              "templateHash": "5282531656574637284"
             }
           },
           "parameters": {
@@ -658,10 +687,16 @@
             "value": "[variables('tags')]"
           },
           "enableDiagLogging": {
-            "value": "[parameters('enableDiagLogging')]"
+            "value": "[variables('resolvedEnableDiagLogging')]"
           },
           "logAnalyticsId": {
             "value": "[reference('logAnalytics').outputs.logAnalyticsId.value]"
+          },
+          "enablePrivateNetworking": {
+            "value": "[parameters('enablePrivateNetworking')]"
+          },
+          "enforceNoPublicNetworkAccess": {
+            "value": "[variables('enforceNoPublicNetworkAccess')]"
           }
         },
         "template": {
@@ -670,8 +705,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "3020666832422074415"
+              "version": "0.42.1.51946",
+              "templateHash": "15069036804304295917"
             }
           },
           "parameters": {
@@ -692,6 +727,14 @@
             },
             "logAnalyticsId": {
               "type": "string"
+            },
+            "enablePrivateNetworking": {
+              "type": "bool",
+              "defaultValue": false
+            },
+            "enforceNoPublicNetworkAccess": {
+              "type": "bool",
+              "defaultValue": false
             }
           },
           "resources": [
@@ -710,7 +753,7 @@
                 "enabledForDeployment": false,
                 "enabledForDiskEncryption": false,
                 "enabledForTemplateDeployment": false,
-                "publicNetworkAccess": "Enabled",
+                "publicNetworkAccess": "[if(or(parameters('enablePrivateNetworking'), parameters('enforceNoPublicNetworkAccess')), 'Disabled', 'Enabled')]",
                 "enableRbacAuthorization": true
               },
               "tags": "[parameters('tags')]"
@@ -747,8 +790,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "14011201271499176208"
+                      "version": "0.42.1.51946",
+                      "templateHash": "12741206510227795669"
                     }
                   },
                   "variables": {
@@ -917,8 +960,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "15395992383660736405"
+              "version": "0.42.1.51946",
+              "templateHash": "14128008500289516574"
             }
           },
           "parameters": {
@@ -979,22 +1022,16 @@
             "value": "[variables('tags')]"
           },
           "enableDiagLogging": {
-            "value": "[parameters('enableDiagLogging')]"
+            "value": "[variables('resolvedEnableDiagLogging')]"
           },
           "logAnalyticsId": {
             "value": "[reference('logAnalytics').outputs.logAnalyticsId.value]"
           },
-          "keyVault": {
-            "value": "[reference('keyVault').outputs.keyVaultName.value]"
-          },
-          "authenticationType": {
-            "value": "[parameters('authenticationType')]"
-          },
-          "configureApplicationPermissions": {
-            "value": "[parameters('configureApplicationPermissions')]"
-          },
           "enablePrivateNetworking": {
             "value": "[parameters('enablePrivateNetworking')]"
+          },
+          "enforceNoPublicNetworkAccess": {
+            "value": "[variables('enforceNoPublicNetworkAccess')]"
           },
           "allowedIpAddresses": {
             "value": "[variables('cosmosDbIpRules')]"
@@ -1006,8 +1043,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "13832537678441688412"
+              "version": "0.42.1.51946",
+              "templateHash": "5457772176620682614"
             }
           },
           "parameters": {
@@ -1029,17 +1066,12 @@
             "logAnalyticsId": {
               "type": "string"
             },
-            "keyVault": {
-              "type": "string"
-            },
-            "authenticationType": {
-              "type": "string"
-            },
-            "configureApplicationPermissions": {
-              "type": "bool"
-            },
             "enablePrivateNetworking": {
               "type": "bool"
+            },
+            "enforceNoPublicNetworkAccess": {
+              "type": "bool",
+              "defaultValue": false
             },
             "allowedIpAddresses": {
               "type": "array",
@@ -1054,7 +1086,7 @@
               "location": "[parameters('location')]",
               "kind": "GlobalDocumentDB",
               "properties": {
-                "publicNetworkAccess": "Enabled",
+                "publicNetworkAccess": "[if(or(parameters('enablePrivateNetworking'), parameters('enforceNoPublicNetworkAccess')), 'Disabled', 'Enabled')]",
                 "databaseAccountOfferType": "Standard",
                 "capabilities": [
                   {
@@ -1141,8 +1173,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "14011201271499176208"
+                      "version": "0.42.1.51946",
+                      "templateHash": "12741206510227795669"
                     }
                   },
                   "variables": {
@@ -1260,70 +1292,6 @@
                   }
                 }
               }
-            },
-            {
-              "condition": "[and(equals(parameters('authenticationType'), 'key'), parameters('configureApplicationPermissions'))]",
-              "type": "Microsoft.Resources/deployments",
-              "apiVersion": "2025-04-01",
-              "name": "storeCosmosDbSecret",
-              "properties": {
-                "expressionEvaluationOptions": {
-                  "scope": "inner"
-                },
-                "mode": "Incremental",
-                "parameters": {
-                  "keyVaultName": {
-                    "value": "[parameters('keyVault')]"
-                  },
-                  "secretName": {
-                    "value": "cosmos-db-key"
-                  },
-                  "secretValue": {
-                    "value": "[listKeys(resourceId('Microsoft.DocumentDB/databaseAccounts', toLower(format('{0}-{1}-cosmos', parameters('appName'), parameters('environment')))), '2023-04-15').primaryMasterKey]"
-                  }
-                },
-                "template": {
-                  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
-                  "contentVersion": "1.0.0.0",
-                  "metadata": {
-                    "_generator": {
-                      "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "15395992383660736405"
-                    }
-                  },
-                  "parameters": {
-                    "keyVaultName": {
-                      "type": "string"
-                    },
-                    "secretName": {
-                      "type": "string"
-                    },
-                    "secretValue": {
-                      "type": "securestring"
-                    }
-                  },
-                  "resources": [
-                    {
-                      "type": "Microsoft.KeyVault/vaults/secrets",
-                      "apiVersion": "2025-05-01",
-                      "name": "[format('{0}/{1}', parameters('keyVaultName'), parameters('secretName'))]",
-                      "properties": {
-                        "value": "[parameters('secretValue')]"
-                      }
-                    }
-                  ],
-                  "outputs": {
-                    "SecretUri": {
-                      "type": "string",
-                      "value": "[format('{0}secrets/{1}', reference(resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName')), '2025-05-01').vaultUri, parameters('secretName'))]"
-                    }
-                  }
-                }
-              },
-              "dependsOn": [
-                "[resourceId('Microsoft.DocumentDB/databaseAccounts', toLower(format('{0}-{1}-cosmos', parameters('appName'), parameters('environment'))))]"
-              ]
             }
           ],
           "outputs": {
@@ -1339,7 +1307,6 @@
         }
       },
       "dependsOn": [
-        "keyVault",
         "logAnalytics",
         "rg"
       ]
@@ -1365,22 +1332,19 @@
             "value": "[variables('tags')]"
           },
           "enableDiagLogging": {
-            "value": "[parameters('enableDiagLogging')]"
+            "value": "[variables('resolvedEnableDiagLogging')]"
           },
           "logAnalyticsId": {
             "value": "[reference('logAnalytics').outputs.logAnalyticsId.value]"
           },
-          "keyVault": {
-            "value": "[reference('keyVault').outputs.keyVaultName.value]"
-          },
           "authenticationType": {
-            "value": "[parameters('authenticationType')]"
-          },
-          "configureApplicationPermissions": {
-            "value": "[parameters('configureApplicationPermissions')]"
+            "value": "[variables('resolvedAuthenticationType')]"
           },
           "enablePrivateNetworking": {
             "value": "[parameters('enablePrivateNetworking')]"
+          },
+          "enforceNoPublicNetworkAccess": {
+            "value": "[variables('enforceNoPublicNetworkAccess')]"
           },
           "allowedIpAddresses": {
             "value": "[variables('acrIpRules')]"
@@ -1392,8 +1356,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "3987765018822910546"
+              "version": "0.42.1.51946",
+              "templateHash": "12211804385106820763"
             }
           },
           "parameters": {
@@ -1412,17 +1376,16 @@
             "logAnalyticsId": {
               "type": "string"
             },
-            "keyVault": {
-              "type": "string"
-            },
             "authenticationType": {
-              "type": "string"
-            },
-            "configureApplicationPermissions": {
-              "type": "bool"
+              "type": "string",
+              "defaultValue": "key"
             },
             "enablePrivateNetworking": {
               "type": "bool"
+            },
+            "enforceNoPublicNetworkAccess": {
+              "type": "bool",
+              "defaultValue": false
             },
             "allowedIpAddresses": {
               "type": "array",
@@ -1439,8 +1402,8 @@
                 "name": "[if(parameters('enablePrivateNetworking'), 'Premium', 'Standard')]"
               },
               "properties": {
-                "adminUserEnabled": true,
-                "publicNetworkAccess": "Enabled",
+                "adminUserEnabled": "[if(or(equals(parameters('authenticationType'), 'managed_identity'), parameters('enforceNoPublicNetworkAccess')), false(), true())]",
+                "publicNetworkAccess": "[if(or(parameters('enablePrivateNetworking'), parameters('enforceNoPublicNetworkAccess')), 'Disabled', 'Enabled')]",
                 "networkRuleBypassOptions": "[if(parameters('enablePrivateNetworking'), 'AzureServices', 'None')]",
                 "networkRuleSet": "[if(parameters('enablePrivateNetworking'), createObject('defaultAction', 'Allow', 'ipRules', parameters('allowedIpAddresses')), null())]"
               },
@@ -1478,8 +1441,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "14011201271499176208"
+                      "version": "0.42.1.51946",
+                      "templateHash": "12741206510227795669"
                     }
                   },
                   "variables": {
@@ -1597,70 +1560,6 @@
                   }
                 }
               }
-            },
-            {
-              "condition": "[and(equals(parameters('authenticationType'), 'key'), parameters('configureApplicationPermissions'))]",
-              "type": "Microsoft.Resources/deployments",
-              "apiVersion": "2025-04-01",
-              "name": "storeContainerRegistrySecret",
-              "properties": {
-                "expressionEvaluationOptions": {
-                  "scope": "inner"
-                },
-                "mode": "Incremental",
-                "parameters": {
-                  "keyVaultName": {
-                    "value": "[parameters('keyVault')]"
-                  },
-                  "secretName": {
-                    "value": "container-registry-key"
-                  },
-                  "secretValue": {
-                    "value": "[listCredentials(resourceId('Microsoft.ContainerRegistry/registries', parameters('acrName')), '2025-04-01').passwords[0].value]"
-                  }
-                },
-                "template": {
-                  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
-                  "contentVersion": "1.0.0.0",
-                  "metadata": {
-                    "_generator": {
-                      "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "15395992383660736405"
-                    }
-                  },
-                  "parameters": {
-                    "keyVaultName": {
-                      "type": "string"
-                    },
-                    "secretName": {
-                      "type": "string"
-                    },
-                    "secretValue": {
-                      "type": "securestring"
-                    }
-                  },
-                  "resources": [
-                    {
-                      "type": "Microsoft.KeyVault/vaults/secrets",
-                      "apiVersion": "2025-05-01",
-                      "name": "[format('{0}/{1}', parameters('keyVaultName'), parameters('secretName'))]",
-                      "properties": {
-                        "value": "[parameters('secretValue')]"
-                      }
-                    }
-                  ],
-                  "outputs": {
-                    "SecretUri": {
-                      "type": "string",
-                      "value": "[format('{0}secrets/{1}', reference(resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName')), '2025-05-01').vaultUri, parameters('secretName'))]"
-                    }
-                  }
-                }
-              },
-              "dependsOn": [
-                "[resourceId('Microsoft.ContainerRegistry/registries', parameters('acrName'))]"
-              ]
             }
           ],
           "outputs": {
@@ -1676,7 +1575,6 @@
         }
       },
       "dependsOn": [
-        "keyVault",
         "logAnalytics",
         "rg"
       ]
@@ -1705,19 +1603,10 @@
             "value": "[variables('tags')]"
           },
           "enableDiagLogging": {
-            "value": "[parameters('enableDiagLogging')]"
+            "value": "[variables('resolvedEnableDiagLogging')]"
           },
           "logAnalyticsId": {
             "value": "[reference('logAnalytics').outputs.logAnalyticsId.value]"
-          },
-          "keyVault": {
-            "value": "[reference('keyVault').outputs.keyVaultName.value]"
-          },
-          "authenticationType": {
-            "value": "[parameters('authenticationType')]"
-          },
-          "configureApplicationPermissions": {
-            "value": "[parameters('configureApplicationPermissions')]"
           },
           "enablePrivateNetworking": {
             "value": "[parameters('enablePrivateNetworking')]"
@@ -1729,8 +1618,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "593540566927357391"
+              "version": "0.42.1.51946",
+              "templateHash": "14645450755459701458"
             }
           },
           "parameters": {
@@ -1751,15 +1640,6 @@
             },
             "logAnalyticsId": {
               "type": "string"
-            },
-            "keyVault": {
-              "type": "string"
-            },
-            "authenticationType": {
-              "type": "string"
-            },
-            "configureApplicationPermissions": {
-              "type": "bool"
             },
             "enablePrivateNetworking": {
               "type": "bool"
@@ -1820,8 +1700,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "14011201271499176208"
+                      "version": "0.42.1.51946",
+                      "templateHash": "12741206510227795669"
                     }
                   },
                   "variables": {
@@ -1939,70 +1819,6 @@
                   }
                 }
               }
-            },
-            {
-              "condition": "[and(equals(parameters('authenticationType'), 'key'), parameters('configureApplicationPermissions'))]",
-              "type": "Microsoft.Resources/deployments",
-              "apiVersion": "2025-04-01",
-              "name": "storeSearchServiceSecret",
-              "properties": {
-                "expressionEvaluationOptions": {
-                  "scope": "inner"
-                },
-                "mode": "Incremental",
-                "parameters": {
-                  "keyVaultName": {
-                    "value": "[parameters('keyVault')]"
-                  },
-                  "secretName": {
-                    "value": "search-service-key"
-                  },
-                  "secretValue": {
-                    "value": "[listAdminKeys(resourceId('Microsoft.Search/searchServices', toLower(format('{0}-{1}-search', parameters('appName'), parameters('environment')))), '2025-05-01').primaryKey]"
-                  }
-                },
-                "template": {
-                  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
-                  "contentVersion": "1.0.0.0",
-                  "metadata": {
-                    "_generator": {
-                      "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "15395992383660736405"
-                    }
-                  },
-                  "parameters": {
-                    "keyVaultName": {
-                      "type": "string"
-                    },
-                    "secretName": {
-                      "type": "string"
-                    },
-                    "secretValue": {
-                      "type": "securestring"
-                    }
-                  },
-                  "resources": [
-                    {
-                      "type": "Microsoft.KeyVault/vaults/secrets",
-                      "apiVersion": "2025-05-01",
-                      "name": "[format('{0}/{1}', parameters('keyVaultName'), parameters('secretName'))]",
-                      "properties": {
-                        "value": "[parameters('secretValue')]"
-                      }
-                    }
-                  ],
-                  "outputs": {
-                    "SecretUri": {
-                      "type": "string",
-                      "value": "[format('{0}secrets/{1}', reference(resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName')), '2025-05-01').vaultUri, parameters('secretName'))]"
-                    }
-                  }
-                }
-              },
-              "dependsOn": [
-                "[resourceId('Microsoft.Search/searchServices', toLower(format('{0}-{1}-search', parameters('appName'), parameters('environment'))))]"
-              ]
             }
           ],
           "outputs": {
@@ -2013,16 +1829,11 @@
             "searchServiceEndpoint": {
               "type": "string",
               "value": "[reference(resourceId('Microsoft.Search/searchServices', toLower(format('{0}-{1}-search', parameters('appName'), parameters('environment')))), '2025-05-01').endpoint]"
-            },
-            "searchServiceAuthencationType": {
-              "type": "string",
-              "value": "[parameters('authenticationType')]"
             }
           }
         }
       },
       "dependsOn": [
-        "keyVault",
         "logAnalytics",
         "rg"
       ]
@@ -2051,19 +1862,10 @@
             "value": "[variables('tags')]"
           },
           "enableDiagLogging": {
-            "value": "[parameters('enableDiagLogging')]"
+            "value": "[variables('resolvedEnableDiagLogging')]"
           },
           "logAnalyticsId": {
             "value": "[reference('logAnalytics').outputs.logAnalyticsId.value]"
-          },
-          "keyVault": {
-            "value": "[reference('keyVault').outputs.keyVaultName.value]"
-          },
-          "authenticationType": {
-            "value": "[parameters('authenticationType')]"
-          },
-          "configureApplicationPermissions": {
-            "value": "[parameters('configureApplicationPermissions')]"
           },
           "enablePrivateNetworking": {
             "value": "[parameters('enablePrivateNetworking')]"
@@ -2075,8 +1877,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "2407421238679839972"
+              "version": "0.42.1.51946",
+              "templateHash": "1754321408969314647"
             }
           },
           "parameters": {
@@ -2097,15 +1899,6 @@
             },
             "logAnalyticsId": {
               "type": "string"
-            },
-            "keyVault": {
-              "type": "string"
-            },
-            "authenticationType": {
-              "type": "string"
-            },
-            "configureApplicationPermissions": {
-              "type": "bool"
             },
             "enablePrivateNetworking": {
               "type": "bool"
@@ -2159,8 +1952,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "14011201271499176208"
+                      "version": "0.42.1.51946",
+                      "templateHash": "12741206510227795669"
                     }
                   },
                   "variables": {
@@ -2278,70 +2071,6 @@
                   }
                 }
               }
-            },
-            {
-              "condition": "[and(equals(parameters('authenticationType'), 'key'), parameters('configureApplicationPermissions'))]",
-              "type": "Microsoft.Resources/deployments",
-              "apiVersion": "2025-04-01",
-              "name": "storeDocumentIntelligenceSecret",
-              "properties": {
-                "expressionEvaluationOptions": {
-                  "scope": "inner"
-                },
-                "mode": "Incremental",
-                "parameters": {
-                  "keyVaultName": {
-                    "value": "[parameters('keyVault')]"
-                  },
-                  "secretName": {
-                    "value": "document-intelligence-key"
-                  },
-                  "secretValue": {
-                    "value": "[listKeys(resourceId('Microsoft.CognitiveServices/accounts', toLower(format('{0}-{1}-docintel', parameters('appName'), parameters('environment')))), '2025-06-01').key1]"
-                  }
-                },
-                "template": {
-                  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
-                  "contentVersion": "1.0.0.0",
-                  "metadata": {
-                    "_generator": {
-                      "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "15395992383660736405"
-                    }
-                  },
-                  "parameters": {
-                    "keyVaultName": {
-                      "type": "string"
-                    },
-                    "secretName": {
-                      "type": "string"
-                    },
-                    "secretValue": {
-                      "type": "securestring"
-                    }
-                  },
-                  "resources": [
-                    {
-                      "type": "Microsoft.KeyVault/vaults/secrets",
-                      "apiVersion": "2025-05-01",
-                      "name": "[format('{0}/{1}', parameters('keyVaultName'), parameters('secretName'))]",
-                      "properties": {
-                        "value": "[parameters('secretValue')]"
-                      }
-                    }
-                  ],
-                  "outputs": {
-                    "SecretUri": {
-                      "type": "string",
-                      "value": "[format('{0}secrets/{1}', reference(resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName')), '2025-05-01').vaultUri, parameters('secretName'))]"
-                    }
-                  }
-                }
-              },
-              "dependsOn": [
-                "[resourceId('Microsoft.CognitiveServices/accounts', toLower(format('{0}-{1}-docintel', parameters('appName'), parameters('environment'))))]"
-              ]
             }
           ],
           "outputs": {
@@ -2361,7 +2090,6 @@
         }
       },
       "dependsOn": [
-        "keyVault",
         "logAnalytics",
         "rg"
       ]
@@ -2390,7 +2118,7 @@
             "value": "[variables('tags')]"
           },
           "enableDiagLogging": {
-            "value": "[parameters('enableDiagLogging')]"
+            "value": "[variables('resolvedEnableDiagLogging')]"
           },
           "logAnalyticsId": {
             "value": "[reference('logAnalytics').outputs.logAnalyticsId.value]"
@@ -2399,7 +2127,7 @@
             "value": "[reference('keyVault').outputs.keyVaultName.value]"
           },
           "authenticationType": {
-            "value": "[parameters('authenticationType')]"
+            "value": "[variables('resolvedAuthenticationType')]"
           },
           "configureApplicationPermissions": {
             "value": "[parameters('configureApplicationPermissions')]"
@@ -2414,8 +2142,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "811367549199956159"
+              "version": "0.42.1.51946",
+              "templateHash": "17092427879191169738"
             }
           },
           "parameters": {
@@ -2548,8 +2276,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "14011201271499176208"
+                      "version": "0.42.1.51946",
+                      "templateHash": "12741206510227795669"
                     }
                   },
                   "variables": {
@@ -2695,8 +2423,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "15395992383660736405"
+                      "version": "0.42.1.51946",
+                      "templateHash": "14128008500289516574"
                     }
                   },
                   "parameters": {
@@ -2775,19 +2503,10 @@
             "value": "[variables('tags')]"
           },
           "enableDiagLogging": {
-            "value": "[parameters('enableDiagLogging')]"
+            "value": "[variables('resolvedEnableDiagLogging')]"
           },
           "logAnalyticsId": {
             "value": "[reference('logAnalytics').outputs.logAnalyticsId.value]"
-          },
-          "keyVault": {
-            "value": "[reference('keyVault').outputs.keyVaultName.value]"
-          },
-          "authenticationType": {
-            "value": "[parameters('authenticationType')]"
-          },
-          "configureApplicationPermissions": {
-            "value": "[parameters('configureApplicationPermissions')]"
           },
           "existingOpenAIEndpoint": {
             "value": "[parameters('existingOpenAIEndpoint')]"
@@ -2800,9 +2519,6 @@
           },
           "existingOpenAISubscriptionId": {
             "value": "[parameters('existingOpenAISubscriptionId')]"
-          },
-          "existingOpenAIKey": {
-            "value": "[parameters('existingOpenAIKey')]"
           },
           "gptModels": {
             "value": "[variables('resolvedGptModels')]"
@@ -2820,8 +2536,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "5645264128553701562"
+              "version": "0.42.1.51946",
+              "templateHash": "303079288880758393"
             }
           },
           "parameters": {
@@ -2843,15 +2559,6 @@
             "logAnalyticsId": {
               "type": "string"
             },
-            "keyVault": {
-              "type": "string"
-            },
-            "authenticationType": {
-              "type": "string"
-            },
-            "configureApplicationPermissions": {
-              "type": "bool"
-            },
             "existingOpenAIEndpoint": {
               "type": "string",
               "defaultValue": ""
@@ -2866,10 +2573,6 @@
             },
             "existingOpenAISubscriptionId": {
               "type": "string",
-              "defaultValue": ""
-            },
-            "existingOpenAIKey": {
-              "type": "securestring",
               "defaultValue": ""
             },
             "gptModels": {
@@ -2939,8 +2642,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "14011201271499176208"
+                      "version": "0.42.1.51946",
+                      "templateHash": "12741206510227795669"
                     }
                   },
                   "variables": {
@@ -3097,8 +2800,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "12746224250029736064"
+                      "version": "0.42.1.51946",
+                      "templateHash": "4664692675221908988"
                     }
                   },
                   "parameters": {
@@ -3141,68 +2844,6 @@
               "dependsOn": [
                 "[resourceId('Microsoft.CognitiveServices/accounts', toLower(format('{0}-{1}-openai', parameters('appName'), parameters('environment'))))]"
               ]
-            },
-            {
-              "condition": "[and(and(equals(parameters('authenticationType'), 'key'), parameters('configureApplicationPermissions')), or(not(variables('useExistingOpenAIEndpoint')), not(empty(parameters('existingOpenAIKey')))))]",
-              "type": "Microsoft.Resources/deployments",
-              "apiVersion": "2025-04-01",
-              "name": "storeOpenAISecret",
-              "properties": {
-                "expressionEvaluationOptions": {
-                  "scope": "inner"
-                },
-                "mode": "Incremental",
-                "parameters": {
-                  "keyVaultName": {
-                    "value": "[parameters('keyVault')]"
-                  },
-                  "secretName": {
-                    "value": "openAi-key"
-                  },
-                  "secretValue": "[if(variables('useExistingOpenAIEndpoint'), createObject('value', parameters('existingOpenAIKey')), createObject('value', listKeys(resourceId('Microsoft.CognitiveServices/accounts', toLower(format('{0}-{1}-openai', parameters('appName'), parameters('environment')))), '2024-10-01').key1))]"
-                },
-                "template": {
-                  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
-                  "contentVersion": "1.0.0.0",
-                  "metadata": {
-                    "_generator": {
-                      "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "15395992383660736405"
-                    }
-                  },
-                  "parameters": {
-                    "keyVaultName": {
-                      "type": "string"
-                    },
-                    "secretName": {
-                      "type": "string"
-                    },
-                    "secretValue": {
-                      "type": "securestring"
-                    }
-                  },
-                  "resources": [
-                    {
-                      "type": "Microsoft.KeyVault/vaults/secrets",
-                      "apiVersion": "2025-05-01",
-                      "name": "[format('{0}/{1}', parameters('keyVaultName'), parameters('secretName'))]",
-                      "properties": {
-                        "value": "[parameters('secretValue')]"
-                      }
-                    }
-                  ],
-                  "outputs": {
-                    "SecretUri": {
-                      "type": "string",
-                      "value": "[format('{0}secrets/{1}', reference(resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName')), '2025-05-01').vaultUri, parameters('secretName'))]"
-                    }
-                  }
-                }
-              },
-              "dependsOn": [
-                "[resourceId('Microsoft.CognitiveServices/accounts', toLower(format('{0}-{1}-openai', parameters('appName'), parameters('environment'))))]"
-              ]
             }
           ],
           "outputs": {
@@ -3226,7 +2867,6 @@
         }
       },
       "dependsOn": [
-        "keyVault",
         "logAnalytics",
         "rg"
       ]
@@ -3255,7 +2895,7 @@
             "value": "[variables('tags')]"
           },
           "enableDiagLogging": {
-            "value": "[parameters('enableDiagLogging')]"
+            "value": "[variables('resolvedEnableDiagLogging')]"
           },
           "logAnalyticsId": {
             "value": "[reference('logAnalytics').outputs.logAnalyticsId.value]"
@@ -3267,8 +2907,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "9868911322271424816"
+              "version": "0.42.1.51946",
+              "templateHash": "13079566970678999673"
             }
           },
           "parameters": {
@@ -3346,8 +2986,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "14011201271499176208"
+                      "version": "0.42.1.51946",
+                      "templateHash": "12741206510227795669"
                     }
                   },
                   "variables": {
@@ -3507,7 +3147,7 @@
             "value": "[reference('acr').outputs.acrName.value]"
           },
           "enableDiagLogging": {
-            "value": "[parameters('enableDiagLogging')]"
+            "value": "[variables('resolvedEnableDiagLogging')]"
           },
           "logAnalyticsId": {
             "value": "[reference('logAnalytics').outputs.logAnalyticsId.value]"
@@ -3549,13 +3189,16 @@
             "value": "[parameters('enterpriseAppClientSecret')]"
           },
           "authenticationType": {
-            "value": "[parameters('authenticationType')]"
+            "value": "[variables('resolvedAuthenticationType')]"
           },
           "keyVaultUri": {
             "value": "[reference('keyVault').outputs.keyVaultUri.value]"
           },
           "enablePrivateNetworking": {
             "value": "[parameters('enablePrivateNetworking')]"
+          },
+          "enforceNoPublicNetworkAccess": {
+            "value": "[variables('enforceNoPublicNetworkAccess')]"
           },
           "appServiceSubnetId": "[if(parameters('enablePrivateNetworking'), if(variables('useExistingVirtualNetwork'), createObject('value', parameters('existingAppServiceSubnetId')), createObject('value', reference('virtualNetwork').outputs.appServiceSubnetId.value)), createObject('value', ''))]",
           "customBlobStorageSuffix": {
@@ -3575,6 +3218,9 @@
           },
           "customSearchResourceUrl": {
             "value": "[parameters('customSearchResourceUrl')]"
+          },
+          "customVideoIndexerEndpoint": {
+            "value": "[variables('resolvedVideoIndexerEndpoint')]"
           }
         },
         "template": {
@@ -3584,8 +3230,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "6496170582734407734"
+              "version": "0.42.1.51946",
+              "templateHash": "17167584878689823235"
             }
           },
           "parameters": {
@@ -3657,6 +3303,10 @@
             "enablePrivateNetworking": {
               "type": "bool"
             },
+            "enforceNoPublicNetworkAccess": {
+              "type": "bool",
+              "defaultValue": false
+            },
             "appServiceSubnetId": {
               "type": "string",
               "defaultValue": ""
@@ -3701,6 +3351,13 @@
               "nullable": true,
               "metadata": {
                 "description": "Custom search resource URL for token audience, e.g. https://search.azure.us"
+              }
+            },
+            "customVideoIndexerEndpoint": {
+              "type": "string",
+              "nullable": true,
+              "metadata": {
+                "description": "Custom Video Indexer endpoint, e.g. https://api.videoindexer.ai"
               }
             }
           },
@@ -3749,7 +3406,7 @@
               "properties": {
                 "serverFarmId": "[parameters('appServicePlanId')]",
                 "virtualNetworkSubnetId": "[if(not(equals(parameters('appServiceSubnetId'), '')), parameters('appServiceSubnetId'), null())]",
-                "publicNetworkAccess": "Enabled",
+                "publicNetworkAccess": "[if(or(parameters('enablePrivateNetworking'), parameters('enforceNoPublicNetworkAccess')), 'Disabled', 'Enabled')]",
                 "vnetImagePullEnabled": "[if(parameters('enablePrivateNetworking'), true(), false())]",
                 "siteConfig": {
                   "linuxFxVersion": "[format('DOCKER|{0}', parameters('containerImageName'))]",
@@ -3758,7 +3415,7 @@
                   "alwaysOn": true,
                   "ftpsState": "Disabled",
                   "healthCheckPath": "/external/healthcheck",
-                  "appSettings": "[flatten(createArray(createArray(createObject('name', 'AZURE_ENVIRONMENT', 'value', parameters('azurePlatform')), createObject('name', 'SCM_DO_BUILD_DURING_DEPLOYMENT', 'value', 'false'), createObject('name', 'AZURE_COSMOS_ENDPOINT', 'value', reference('cosmosDb').documentEndpoint), createObject('name', 'AZURE_COSMOS_AUTHENTICATION_TYPE', 'value', toLower(parameters('authenticationType')))), if(equals(parameters('authenticationType'), 'key'), createArray(createObject('name', 'AZURE_COSMOS_KEY', 'value', format('@Microsoft.KeyVault(SecretUri={0}secrets/cosmos-db-key)', parameters('keyVaultUri')))), createArray()), createArray(createObject('name', 'TENANT_ID', 'value', tenant().tenantId), createObject('name', 'CLIENT_ID', 'value', parameters('enterpriseAppClientId')), createObject('name', 'SECRET_KEY', 'value', if(not(empty(parameters('enterpriseAppClientSecret'))), parameters('enterpriseAppClientSecret'), format('@Microsoft.KeyVault(SecretUri={0}secrets/enterprise-app-client-secret)', parameters('keyVaultUri')))), createObject('name', 'MICROSOFT_PROVIDER_AUTHENTICATION_SECRET', 'value', format('@Microsoft.KeyVault(SecretUri={0}secrets/enterprise-app-client-secret)', parameters('keyVaultUri'))), createObject('name', 'DOCKER_REGISTRY_SERVER_URL', 'value', format('https://{0}{1}', parameters('acrName'), variables('acrDomain')))), if(equals(parameters('authenticationType'), 'key'), createArray(createObject('name', 'DOCKER_REGISTRY_SERVER_USERNAME', 'value', listCredentials('acrService', '2025-04-01').username)), createArray()), if(equals(parameters('authenticationType'), 'key'), createArray(createObject('name', 'DOCKER_REGISTRY_SERVER_PASSWORD', 'value', format('@Microsoft.KeyVault(SecretUri={0}secrets/container-registry-key)', parameters('keyVaultUri')))), createArray()), createArray(createObject('name', 'WEBSITE_AUTH_AAD_ALLOWED_TENANTS', 'value', tenant().tenantId), createObject('name', 'AZURE_OPENAI_RESOURCE_NAME', 'value', parameters('openAiServiceName')), createObject('name', 'AZURE_OPENAI_RESOURCE_GROUP_NAME', 'value', parameters('openAiResourceGroupName')), createObject('name', 'AZURE_OPENAI_URL', 'value', parameters('openAiEndpoint')), createObject('name', 'AZURE_SEARCH_SERVICE_NAME', 'value', parameters('searchServiceName'))), if(equals(parameters('authenticationType'), 'key'), createArray(createObject('name', 'AZURE_SEARCH_API_KEY', 'value', format('@Microsoft.KeyVault(SecretUri={0}secrets/search-service-key)', parameters('keyVaultUri')))), createArray()), createArray(createObject('name', 'AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT', 'value', reference('documentIntelligence').endpoint)), if(equals(parameters('authenticationType'), 'key'), createArray(createObject('name', 'AZURE_DOCUMENT_INTELLIGENCE_API_KEY', 'value', format('@Microsoft.KeyVault(SecretUri={0}secrets/document-intelligence-key)', parameters('keyVaultUri')))), createArray()), createArray(createObject('name', 'APPINSIGHTS_INSTRUMENTATIONKEY', 'value', reference('appInsights').InstrumentationKey), createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', reference('appInsights').ConnectionString), createObject('name', 'APPINSIGHTS_PROFILERFEATURE_VERSION', 'value', '1.0.0'), createObject('name', 'APPINSIGHTS_SNAPSHOTFEATURE_VERSION', 'value', '1.0.0'), createObject('name', 'APPLICATIONINSIGHTS_CONFIGURATION_CONTENT', 'value', ''), createObject('name', 'ApplicationInsightsAgent_EXTENSION_VERSION', 'value', '~3'), createObject('name', 'DiagnosticServices_EXTENSION_VERSION', 'value', '~3'), createObject('name', 'InstrumentationEngine_EXTENSION_VERSION', 'value', 'disabled'), createObject('name', 'SnapshotDebugger_EXTENSION_VERSION', 'value', 'disabled'), createObject('name', 'XDT_MicrosoftApplicationInsights_BaseExtensions', 'value', 'disabled'), createObject('name', 'XDT_MicrosoftApplicationInsights_Mode', 'value', 'recommended'), createObject('name', 'XDT_MicrosoftApplicationInsights_PreemptSdk', 'value', 'disabled')), if(equals(parameters('azurePlatform'), 'custom'), createArray(createObject('name', 'CUSTOM_GRAPH_URL_VALUE', 'value', coalesce(parameters('customGraphUrl'), '')), createObject('name', 'CUSTOM_IDENTITY_URL_VALUE', 'value', coalesce(parameters('customIdentityUrl'), '')), createObject('name', 'CUSTOM_RESOURCE_MANAGER_URL_VALUE', 'value', coalesce(parameters('customResourceManagerUrl'), '')), createObject('name', 'CUSTOM_BLOB_STORAGE_URL_VALUE', 'value', coalesce(parameters('customBlobStorageSuffix'), '')), createObject('name', 'CUSTOM_COGNITIVE_SERVICES_URL_VALUE', 'value', coalesce(parameters('customCognitiveServicesScope'), '')), createObject('name', 'CUSTOM_SEARCH_RESOURCE_MANAGER_URL_VALUE', 'value', coalesce(parameters('customSearchResourceUrl'), '')), createObject('name', 'KEY_VAULT_DOMAIN', 'value', environment().suffixes.keyvaultDns), createObject('name', 'CUSTOM_OIDC_METADATA_URL_VALUE', 'value', coalesce(variables('openIdMetadataUrl'), ''))), createArray())))]"
+                  "appSettings": "[flatten(createArray(createArray(createObject('name', 'AZURE_ENVIRONMENT', 'value', parameters('azurePlatform')), createObject('name', 'SCM_DO_BUILD_DURING_DEPLOYMENT', 'value', 'false'), createObject('name', 'AZURE_COSMOS_ENDPOINT', 'value', reference('cosmosDb').documentEndpoint), createObject('name', 'AZURE_COSMOS_AUTHENTICATION_TYPE', 'value', toLower(parameters('authenticationType')))), if(equals(parameters('authenticationType'), 'key'), createArray(createObject('name', 'AZURE_COSMOS_KEY', 'value', listKeys('cosmosDb', '2023-04-15').primaryMasterKey)), createArray()), createArray(createObject('name', 'TENANT_ID', 'value', tenant().tenantId), createObject('name', 'CLIENT_ID', 'value', parameters('enterpriseAppClientId')), createObject('name', 'SECRET_KEY', 'value', if(not(empty(parameters('enterpriseAppClientSecret'))), parameters('enterpriseAppClientSecret'), format('@Microsoft.KeyVault(SecretUri={0}secrets/enterprise-app-client-secret)', parameters('keyVaultUri')))), createObject('name', 'MICROSOFT_PROVIDER_AUTHENTICATION_SECRET', 'value', format('@Microsoft.KeyVault(SecretUri={0}secrets/enterprise-app-client-secret)', parameters('keyVaultUri'))), createObject('name', 'DOCKER_REGISTRY_SERVER_URL', 'value', format('https://{0}{1}', parameters('acrName'), variables('acrDomain')))), if(equals(parameters('authenticationType'), 'key'), createArray(createObject('name', 'DOCKER_REGISTRY_SERVER_USERNAME', 'value', listCredentials('acrService', '2025-04-01').username)), createArray()), if(equals(parameters('authenticationType'), 'key'), createArray(createObject('name', 'DOCKER_REGISTRY_SERVER_PASSWORD', 'value', listCredentials('acrService', '2025-04-01').passwords[0].value)), createArray()), createArray(createObject('name', 'WEBSITE_AUTH_AAD_ALLOWED_TENANTS', 'value', tenant().tenantId), createObject('name', 'AZURE_OPENAI_RESOURCE_NAME', 'value', parameters('openAiServiceName')), createObject('name', 'AZURE_OPENAI_RESOURCE_GROUP_NAME', 'value', parameters('openAiResourceGroupName')), createObject('name', 'AZURE_OPENAI_URL', 'value', parameters('openAiEndpoint')), createObject('name', 'VIDEO_INDEXER_ARM_API_VERSION', 'value', if(equals(parameters('azurePlatform'), 'usgovernment'), '2024-01-01', '2025-04-01')), createObject('name', 'AZURE_SEARCH_SERVICE_NAME', 'value', parameters('searchServiceName'))), if(equals(parameters('authenticationType'), 'key'), createArray(createObject('name', 'AZURE_SEARCH_API_KEY', 'value', listAdminKeys('searchService', '2025-05-01').primaryKey)), createArray()), createArray(createObject('name', 'AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT', 'value', reference('documentIntelligence').endpoint)), if(equals(parameters('authenticationType'), 'key'), createArray(createObject('name', 'AZURE_DOCUMENT_INTELLIGENCE_API_KEY', 'value', listKeys('documentIntelligence', '2025-06-01').key1)), createArray()), createArray(createObject('name', 'APPINSIGHTS_INSTRUMENTATIONKEY', 'value', reference('appInsights').InstrumentationKey), createObject('name', 'APPLICATIONINSIGHTS_CONNECTION_STRING', 'value', reference('appInsights').ConnectionString), createObject('name', 'APPINSIGHTS_PROFILERFEATURE_VERSION', 'value', '1.0.0'), createObject('name', 'APPINSIGHTS_SNAPSHOTFEATURE_VERSION', 'value', '1.0.0'), createObject('name', 'APPLICATIONINSIGHTS_CONFIGURATION_CONTENT', 'value', ''), createObject('name', 'ApplicationInsightsAgent_EXTENSION_VERSION', 'value', '~3'), createObject('name', 'DiagnosticServices_EXTENSION_VERSION', 'value', '~3'), createObject('name', 'InstrumentationEngine_EXTENSION_VERSION', 'value', 'disabled'), createObject('name', 'SnapshotDebugger_EXTENSION_VERSION', 'value', 'disabled'), createObject('name', 'XDT_MicrosoftApplicationInsights_BaseExtensions', 'value', 'disabled'), createObject('name', 'XDT_MicrosoftApplicationInsights_Mode', 'value', 'recommended'), createObject('name', 'XDT_MicrosoftApplicationInsights_PreemptSdk', 'value', 'disabled')), if(equals(parameters('azurePlatform'), 'custom'), createArray(createObject('name', 'CUSTOM_GRAPH_URL_VALUE', 'value', coalesce(parameters('customGraphUrl'), '')), createObject('name', 'CUSTOM_IDENTITY_URL_VALUE', 'value', coalesce(parameters('customIdentityUrl'), '')), createObject('name', 'CUSTOM_RESOURCE_MANAGER_URL_VALUE', 'value', coalesce(parameters('customResourceManagerUrl'), '')), createObject('name', 'CUSTOM_BLOB_STORAGE_URL_VALUE', 'value', coalesce(parameters('customBlobStorageSuffix'), '')), createObject('name', 'CUSTOM_COGNITIVE_SERVICES_URL_VALUE', 'value', coalesce(parameters('customCognitiveServicesScope'), '')), createObject('name', 'CUSTOM_SEARCH_RESOURCE_MANAGER_URL_VALUE', 'value', coalesce(parameters('customSearchResourceUrl'), '')), createObject('name', 'CUSTOM_VIDEO_INDEXER_ENDPOINT', 'value', coalesce(parameters('customVideoIndexerEndpoint'), '')), createObject('name', 'KEY_VAULT_DOMAIN', 'value', environment().suffixes.keyvaultDns), createObject('name', 'CUSTOM_OIDC_METADATA_URL_VALUE', 'value', coalesce(variables('openIdMetadataUrl'), ''))), createArray())))]"
                 },
                 "clientAffinityEnabled": false,
                 "httpsOnly": true
@@ -3886,8 +3543,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "14011201271499176208"
+                      "version": "0.42.1.51946",
+                      "templateHash": "12741206510227795669"
                     }
                   },
                   "variables": {
@@ -4062,19 +3719,10 @@
             "value": "[variables('tags')]"
           },
           "enableDiagLogging": {
-            "value": "[parameters('enableDiagLogging')]"
+            "value": "[variables('resolvedEnableDiagLogging')]"
           },
           "logAnalyticsId": {
             "value": "[reference('logAnalytics').outputs.logAnalyticsId.value]"
-          },
-          "keyVault": {
-            "value": "[reference('keyVault').outputs.keyVaultName.value]"
-          },
-          "authenticationType": {
-            "value": "[parameters('authenticationType')]"
-          },
-          "configureApplicationPermissions": {
-            "value": "[parameters('configureApplicationPermissions')]"
           },
           "enablePrivateNetworking": {
             "value": "[parameters('enablePrivateNetworking')]"
@@ -4086,8 +3734,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "14712334793390431300"
+              "version": "0.42.1.51946",
+              "templateHash": "15551965058259362859"
             }
           },
           "parameters": {
@@ -4108,15 +3756,6 @@
             },
             "logAnalyticsId": {
               "type": "string"
-            },
-            "keyVault": {
-              "type": "string"
-            },
-            "authenticationType": {
-              "type": "string"
-            },
-            "configureApplicationPermissions": {
-              "type": "bool"
             },
             "enablePrivateNetworking": {
               "type": "bool"
@@ -4170,8 +3809,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "14011201271499176208"
+                      "version": "0.42.1.51946",
+                      "templateHash": "12741206510227795669"
                     }
                   },
                   "variables": {
@@ -4289,70 +3928,6 @@
                   }
                 }
               }
-            },
-            {
-              "condition": "[and(equals(parameters('authenticationType'), 'key'), parameters('configureApplicationPermissions'))]",
-              "type": "Microsoft.Resources/deployments",
-              "apiVersion": "2025-04-01",
-              "name": "storeContentSafetySecret",
-              "properties": {
-                "expressionEvaluationOptions": {
-                  "scope": "inner"
-                },
-                "mode": "Incremental",
-                "parameters": {
-                  "keyVaultName": {
-                    "value": "[parameters('keyVault')]"
-                  },
-                  "secretName": {
-                    "value": "content-safety-key"
-                  },
-                  "secretValue": {
-                    "value": "[listKeys(resourceId('Microsoft.CognitiveServices/accounts', toLower(format('{0}-{1}-contentsafety', parameters('appName'), parameters('environment')))), '2025-06-01').key1]"
-                  }
-                },
-                "template": {
-                  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
-                  "contentVersion": "1.0.0.0",
-                  "metadata": {
-                    "_generator": {
-                      "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "15395992383660736405"
-                    }
-                  },
-                  "parameters": {
-                    "keyVaultName": {
-                      "type": "string"
-                    },
-                    "secretName": {
-                      "type": "string"
-                    },
-                    "secretValue": {
-                      "type": "securestring"
-                    }
-                  },
-                  "resources": [
-                    {
-                      "type": "Microsoft.KeyVault/vaults/secrets",
-                      "apiVersion": "2025-05-01",
-                      "name": "[format('{0}/{1}', parameters('keyVaultName'), parameters('secretName'))]",
-                      "properties": {
-                        "value": "[parameters('secretValue')]"
-                      }
-                    }
-                  ],
-                  "outputs": {
-                    "SecretUri": {
-                      "type": "string",
-                      "value": "[format('{0}secrets/{1}', reference(resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName')), '2025-05-01').vaultUri, parameters('secretName'))]"
-                    }
-                  }
-                }
-              },
-              "dependsOn": [
-                "[resourceId('Microsoft.CognitiveServices/accounts', toLower(format('{0}-{1}-contentsafety', parameters('appName'), parameters('environment'))))]"
-              ]
             }
           ],
           "outputs": {
@@ -4368,13 +3943,12 @@
         }
       },
       "dependsOn": [
-        "keyVault",
         "logAnalytics",
         "rg"
       ]
     },
     "redisCache": {
-      "condition": "[parameters('deployRedisCache')]",
+      "condition": "[variables('resolvedDeployRedisCache')]",
       "type": "Microsoft.Resources/deployments",
       "apiVersion": "2025-04-01",
       "name": "redisCache",
@@ -4398,19 +3972,10 @@
             "value": "[variables('tags')]"
           },
           "enableDiagLogging": {
-            "value": "[parameters('enableDiagLogging')]"
+            "value": "[variables('resolvedEnableDiagLogging')]"
           },
           "logAnalyticsId": {
             "value": "[reference('logAnalytics').outputs.logAnalyticsId.value]"
-          },
-          "keyVault": {
-            "value": "[reference('keyVault').outputs.keyVaultName.value]"
-          },
-          "authenticationType": {
-            "value": "[parameters('authenticationType')]"
-          },
-          "configureApplicationPermissions": {
-            "value": "[parameters('configureApplicationPermissions')]"
           }
         },
         "template": {
@@ -4419,8 +3984,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "8651721759068501094"
+              "version": "0.42.1.51946",
+              "templateHash": "17106712271082547982"
             }
           },
           "parameters": {
@@ -4441,15 +4006,6 @@
             },
             "logAnalyticsId": {
               "type": "string"
-            },
-            "keyVault": {
-              "type": "string"
-            },
-            "authenticationType": {
-              "type": "string"
-            },
-            "configureApplicationPermissions": {
-              "type": "bool"
             }
           },
           "resources": [
@@ -4504,8 +4060,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "14011201271499176208"
+                      "version": "0.42.1.51946",
+                      "templateHash": "12741206510227795669"
                     }
                   },
                   "variables": {
@@ -4623,70 +4179,6 @@
                   }
                 }
               }
-            },
-            {
-              "condition": "[and(equals(parameters('authenticationType'), 'key'), parameters('configureApplicationPermissions'))]",
-              "type": "Microsoft.Resources/deployments",
-              "apiVersion": "2025-04-01",
-              "name": "storeRedisCacheSecret",
-              "properties": {
-                "expressionEvaluationOptions": {
-                  "scope": "inner"
-                },
-                "mode": "Incremental",
-                "parameters": {
-                  "keyVaultName": {
-                    "value": "[parameters('keyVault')]"
-                  },
-                  "secretName": {
-                    "value": "redis-cache-key"
-                  },
-                  "secretValue": {
-                    "value": "[listKeys(resourceId('Microsoft.Cache/redis', toLower(format('{0}-{1}-redis', parameters('appName'), parameters('environment')))), '2024-11-01').primaryKey]"
-                  }
-                },
-                "template": {
-                  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
-                  "contentVersion": "1.0.0.0",
-                  "metadata": {
-                    "_generator": {
-                      "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "15395992383660736405"
-                    }
-                  },
-                  "parameters": {
-                    "keyVaultName": {
-                      "type": "string"
-                    },
-                    "secretName": {
-                      "type": "string"
-                    },
-                    "secretValue": {
-                      "type": "securestring"
-                    }
-                  },
-                  "resources": [
-                    {
-                      "type": "Microsoft.KeyVault/vaults/secrets",
-                      "apiVersion": "2025-05-01",
-                      "name": "[format('{0}/{1}', parameters('keyVaultName'), parameters('secretName'))]",
-                      "properties": {
-                        "value": "[parameters('secretValue')]"
-                      }
-                    }
-                  ],
-                  "outputs": {
-                    "SecretUri": {
-                      "type": "string",
-                      "value": "[format('{0}secrets/{1}', reference(resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName')), '2025-05-01').vaultUri, parameters('secretName'))]"
-                    }
-                  }
-                }
-              },
-              "dependsOn": [
-                "[resourceId('Microsoft.Cache/redis', toLower(format('{0}-{1}-redis', parameters('appName'), parameters('environment'))))]"
-              ]
             }
           ],
           "outputs": {
@@ -4702,7 +4194,6 @@
         }
       },
       "dependsOn": [
-        "keyVault",
         "logAnalytics",
         "rg"
       ]
@@ -4732,19 +4223,10 @@
             "value": "[variables('tags')]"
           },
           "enableDiagLogging": {
-            "value": "[parameters('enableDiagLogging')]"
+            "value": "[variables('resolvedEnableDiagLogging')]"
           },
           "logAnalyticsId": {
             "value": "[reference('logAnalytics').outputs.logAnalyticsId.value]"
-          },
-          "keyVault": {
-            "value": "[reference('keyVault').outputs.keyVaultName.value]"
-          },
-          "authenticationType": {
-            "value": "[parameters('authenticationType')]"
-          },
-          "configureApplicationPermissions": {
-            "value": "[parameters('configureApplicationPermissions')]"
           },
           "enablePrivateNetworking": {
             "value": "[parameters('enablePrivateNetworking')]"
@@ -4756,8 +4238,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "2910821044518517112"
+              "version": "0.42.1.51946",
+              "templateHash": "3004338925515719156"
             }
           },
           "parameters": {
@@ -4778,15 +4260,6 @@
             },
             "logAnalyticsId": {
               "type": "string"
-            },
-            "keyVault": {
-              "type": "string"
-            },
-            "authenticationType": {
-              "type": "string"
-            },
-            "configureApplicationPermissions": {
-              "type": "bool"
             },
             "enablePrivateNetworking": {
               "type": "bool"
@@ -4843,8 +4316,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "14011201271499176208"
+                      "version": "0.42.1.51946",
+                      "templateHash": "12741206510227795669"
                     }
                   },
                   "variables": {
@@ -4962,70 +4435,6 @@
                   }
                 }
               }
-            },
-            {
-              "condition": "[and(equals(parameters('authenticationType'), 'key'), parameters('configureApplicationPermissions'))]",
-              "type": "Microsoft.Resources/deployments",
-              "apiVersion": "2025-04-01",
-              "name": "storeSpeechServiceSecret",
-              "properties": {
-                "expressionEvaluationOptions": {
-                  "scope": "inner"
-                },
-                "mode": "Incremental",
-                "parameters": {
-                  "keyVaultName": {
-                    "value": "[parameters('keyVault')]"
-                  },
-                  "secretName": {
-                    "value": "speech-service-key"
-                  },
-                  "secretValue": {
-                    "value": "[listKeys(resourceId('Microsoft.CognitiveServices/accounts', toLower(format('{0}-{1}-speech', parameters('appName'), parameters('environment')))), '2024-10-01').key1]"
-                  }
-                },
-                "template": {
-                  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
-                  "contentVersion": "1.0.0.0",
-                  "metadata": {
-                    "_generator": {
-                      "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "15395992383660736405"
-                    }
-                  },
-                  "parameters": {
-                    "keyVaultName": {
-                      "type": "string"
-                    },
-                    "secretName": {
-                      "type": "string"
-                    },
-                    "secretValue": {
-                      "type": "securestring"
-                    }
-                  },
-                  "resources": [
-                    {
-                      "type": "Microsoft.KeyVault/vaults/secrets",
-                      "apiVersion": "2025-05-01",
-                      "name": "[format('{0}/{1}', parameters('keyVaultName'), parameters('secretName'))]",
-                      "properties": {
-                        "value": "[parameters('secretValue')]"
-                      }
-                    }
-                  ],
-                  "outputs": {
-                    "SecretUri": {
-                      "type": "string",
-                      "value": "[format('{0}secrets/{1}', reference(resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName')), '2025-05-01').vaultUri, parameters('secretName'))]"
-                    }
-                  }
-                }
-              },
-              "dependsOn": [
-                "[resourceId('Microsoft.CognitiveServices/accounts', toLower(format('{0}-{1}-speech', parameters('appName'), parameters('environment'))))]"
-              ]
             }
           ],
           "outputs": {
@@ -5036,16 +4445,11 @@
             "speechServiceEndpoint": {
               "type": "string",
               "value": "[reference(resourceId('Microsoft.CognitiveServices/accounts', toLower(format('{0}-{1}-speech', parameters('appName'), parameters('environment')))), '2024-10-01').endpoint]"
-            },
-            "speechServiceAuthenticationType": {
-              "type": "string",
-              "value": "[parameters('authenticationType')]"
             }
           }
         }
       },
       "dependsOn": [
-        "keyVault",
         "logAnalytics",
         "rg"
       ]
@@ -5075,7 +4479,7 @@
             "value": "[variables('tags')]"
           },
           "enableDiagLogging": {
-            "value": "[parameters('enableDiagLogging')]"
+            "value": "[variables('resolvedEnableDiagLogging')]"
           },
           "logAnalyticsId": {
             "value": "[reference('logAnalytics').outputs.logAnalyticsId.value]"
@@ -5085,6 +4489,9 @@
           },
           "openAiServiceName": {
             "value": "[reference('openAI').outputs.openAIName.value]"
+          },
+          "videoIndexerArmApiVersion": {
+            "value": "[variables('resolvedVideoIndexerArmApiVersion')]"
           },
           "enablePrivateNetworking": {
             "value": "[parameters('enablePrivateNetworking')]"
@@ -5096,8 +4503,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "4707936164725245117"
+              "version": "0.42.1.51946",
+              "templateHash": "2386496627039949207"
             }
           },
           "parameters": {
@@ -5125,12 +4532,19 @@
             "openAiServiceName": {
               "type": "string"
             },
+            "videoIndexerArmApiVersion": {
+              "type": "string"
+            },
             "enablePrivateNetworking": {
               "type": "bool"
             }
           },
+          "variables": {
+            "useLegacyVideoIndexerApi": "[equals(parameters('videoIndexerArmApiVersion'), '2024-01-01')]"
+          },
           "resources": [
             {
+              "condition": "[not(variables('useLegacyVideoIndexerApi'))]",
               "type": "Microsoft.VideoIndexer/accounts",
               "apiVersion": "2025-04-01",
               "name": "[toLower(format('{0}-{1}-video', parameters('appName'), parameters('environment')))]",
@@ -5150,7 +4564,38 @@
               "tags": "[parameters('tags')]"
             },
             {
-              "condition": "[parameters('enableDiagLogging')]",
+              "condition": "[variables('useLegacyVideoIndexerApi')]",
+              "type": "Microsoft.VideoIndexer/accounts",
+              "apiVersion": "2024-01-01",
+              "name": "[toLower(format('{0}-{1}-video', parameters('appName'), parameters('environment')))]",
+              "location": "[parameters('location')]",
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": {
+                "storageServices": {
+                  "resourceId": "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccount'))]"
+                }
+              },
+              "tags": "[parameters('tags')]"
+            },
+            {
+              "condition": "[and(parameters('enableDiagLogging'), not(variables('useLegacyVideoIndexerApi')))]",
+              "type": "Microsoft.Insights/diagnosticSettings",
+              "apiVersion": "2021-05-01-preview",
+              "scope": "[resourceId('Microsoft.VideoIndexer/accounts', toLower(format('{0}-{1}-video', parameters('appName'), parameters('environment'))))]",
+              "name": "[toLower(format('{0}-diagnostics', toLower(format('{0}-{1}-video', parameters('appName'), parameters('environment')))))]",
+              "properties": {
+                "workspaceId": "[parameters('logAnalyticsId')]",
+                "logs": "[reference(resourceId('Microsoft.Resources/deployments', 'diagnosticConfigs'), '2025-04-01').outputs.limitedLogCategories.value]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Resources/deployments', 'diagnosticConfigs')]",
+                "[resourceId('Microsoft.VideoIndexer/accounts', toLower(format('{0}-{1}-video', parameters('appName'), parameters('environment'))))]"
+              ]
+            },
+            {
+              "condition": "[and(parameters('enableDiagLogging'), variables('useLegacyVideoIndexerApi'))]",
               "type": "Microsoft.Insights/diagnosticSettings",
               "apiVersion": "2021-05-01-preview",
               "scope": "[resourceId('Microsoft.VideoIndexer/accounts', toLower(format('{0}-{1}-video', parameters('appName'), parameters('environment'))))]",
@@ -5180,8 +4625,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "14011201271499176208"
+                      "version": "0.42.1.51946",
+                      "templateHash": "12741206510227795669"
                     }
                   },
                   "variables": {
@@ -5304,11 +4749,11 @@
           "outputs": {
             "videoIndexerServiceName": {
               "type": "string",
-              "value": "[toLower(format('{0}-{1}-video', parameters('appName'), parameters('environment')))]"
+              "value": "[if(variables('useLegacyVideoIndexerApi'), toLower(format('{0}-{1}-video', parameters('appName'), parameters('environment'))), toLower(format('{0}-{1}-video', parameters('appName'), parameters('environment'))))]"
             },
             "videoIndexerAccountId": {
               "type": "string",
-              "value": "[reference(resourceId('Microsoft.VideoIndexer/accounts', toLower(format('{0}-{1}-video', parameters('appName'), parameters('environment')))), '2025-04-01').accountId]"
+              "value": "[if(variables('useLegacyVideoIndexerApi'), reference(resourceId('Microsoft.VideoIndexer/accounts', toLower(format('{0}-{1}-video', parameters('appName'), parameters('environment')))), '2024-01-01').accountId, reference(resourceId('Microsoft.VideoIndexer/accounts', toLower(format('{0}-{1}-video', parameters('appName'), parameters('environment')))), '2025-04-01').accountId)]"
             }
           }
         }
@@ -5336,7 +4781,7 @@
             "value": "[reference('appService').outputs.name.value]"
           },
           "authenticationType": {
-            "value": "[parameters('authenticationType')]"
+            "value": "[variables('resolvedAuthenticationType')]"
           },
           "enterpriseAppServicePrincipalId": {
             "value": "[parameters('enterpriseAppServicePrincipalId')]"
@@ -5369,9 +4814,12 @@
             "value": "[reference('searchService').outputs.searchServiceName.value]"
           },
           "speechServiceName": "[if(parameters('deploySpeechService'), createObject('value', reference('speechService').outputs.speechServiceName.value), createObject('value', ''))]",
-          "redisCacheName": "[if(parameters('deployRedisCache'), createObject('value', reference('redisCache').outputs.redisCacheName.value), createObject('value', ''))]",
+          "redisCacheName": "[if(variables('resolvedDeployRedisCache'), createObject('value', reference('redisCache').outputs.redisCacheName.value), createObject('value', ''))]",
           "contentSafetyName": "[if(parameters('deployContentSafety'), createObject('value', reference('contentSafety').outputs.contentSafetyName.value), createObject('value', ''))]",
-          "videoIndexerName": "[if(parameters('deployVideoIndexerService'), createObject('value', reference('videoIndexerService').outputs.videoIndexerServiceName.value), createObject('value', ''))]"
+          "videoIndexerName": "[if(parameters('deployVideoIndexerService'), createObject('value', reference('videoIndexerService').outputs.videoIndexerServiceName.value), createObject('value', ''))]",
+          "videoIndexerSupportsOpenAiIntegration": {
+            "value": "[variables('videoIndexerSupportsOpenAiIntegration')]"
+          }
         },
         "template": {
           "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
@@ -5379,8 +4827,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "4113398169754187856"
+              "version": "0.42.1.51946",
+              "templateHash": "14307298444184844096"
             }
           },
           "parameters": {
@@ -5431,6 +4879,10 @@
             },
             "videoIndexerName": {
               "type": "string"
+            },
+            "videoIndexerSupportsOpenAiIntegration": {
+              "type": "bool",
+              "defaultValue": true
             }
           },
           "variables": {
@@ -5586,31 +5038,31 @@
               "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName')), resourceId('Microsoft.VideoIndexer/accounts', parameters('videoIndexerName')), 'video-indexer-storage-blob-data-contributor')]",
               "properties": {
                 "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
-                "principalId": "[reference(resourceId('Microsoft.VideoIndexer/accounts', parameters('videoIndexerName')), '2025-04-01', 'full').identity.principalId]",
+                "principalId": "[reference(resourceId('Microsoft.VideoIndexer/accounts', parameters('videoIndexerName')), '2024-01-01', 'full').identity.principalId]",
                 "principalType": "ServicePrincipal"
               }
             },
             {
-              "condition": "[and(not(equals(parameters('videoIndexerName'), '')), not(variables('useExternalOpenAIResource')))]",
+              "condition": "[and(and(not(equals(parameters('videoIndexerName'), '')), not(variables('useExternalOpenAIResource'))), parameters('videoIndexerSupportsOpenAiIntegration'))]",
               "type": "Microsoft.Authorization/roleAssignments",
               "apiVersion": "2022-04-01",
               "scope": "[resourceId('Microsoft.CognitiveServices/accounts', parameters('openAIName'))]",
               "name": "[guid(resourceId('Microsoft.CognitiveServices/accounts', parameters('openAIName')), resourceId('Microsoft.VideoIndexer/accounts', parameters('videoIndexerName')), 'video-indexer-cog-services-contributor')]",
               "properties": {
                 "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '25fbc0a9-bd7c-42a3-aa1a-3b75d497ee68')]",
-                "principalId": "[reference(resourceId('Microsoft.VideoIndexer/accounts', parameters('videoIndexerName')), '2025-04-01', 'full').identity.principalId]",
+                "principalId": "[reference(resourceId('Microsoft.VideoIndexer/accounts', parameters('videoIndexerName')), '2024-01-01', 'full').identity.principalId]",
                 "principalType": "ServicePrincipal"
               }
             },
             {
-              "condition": "[and(not(equals(parameters('videoIndexerName'), '')), not(variables('useExternalOpenAIResource')))]",
+              "condition": "[and(and(not(equals(parameters('videoIndexerName'), '')), not(variables('useExternalOpenAIResource'))), parameters('videoIndexerSupportsOpenAiIntegration'))]",
               "type": "Microsoft.Authorization/roleAssignments",
               "apiVersion": "2022-04-01",
               "scope": "[resourceId('Microsoft.CognitiveServices/accounts', parameters('openAIName'))]",
               "name": "[guid(resourceId('Microsoft.CognitiveServices/accounts', parameters('openAIName')), resourceId('Microsoft.VideoIndexer/accounts', parameters('videoIndexerName')), 'video-indexer-cog-services-user')]",
               "properties": {
                 "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'a97b65f3-24c7-4388-baec-2e87135dc908')]",
-                "principalId": "[reference(resourceId('Microsoft.VideoIndexer/accounts', parameters('videoIndexerName')), '2025-04-01', 'full').identity.principalId]",
+                "principalId": "[reference(resourceId('Microsoft.VideoIndexer/accounts', parameters('videoIndexerName')), '2024-01-01', 'full').identity.principalId]",
                 "principalType": "ServicePrincipal"
               }
             },
@@ -5651,9 +5103,12 @@
                   "enterpriseAppServicePrincipalId": {
                     "value": "[parameters('enterpriseAppServicePrincipalId')]"
                   },
-                  "videoIndexerPrincipalId": "[if(not(equals(parameters('videoIndexerName'), '')), createObject('value', reference(resourceId('Microsoft.VideoIndexer/accounts', parameters('videoIndexerName')), '2025-04-01', 'full').identity.principalId), createObject('value', ''))]",
+                  "videoIndexerPrincipalId": "[if(not(equals(parameters('videoIndexerName'), '')), createObject('value', reference(resourceId('Microsoft.VideoIndexer/accounts', parameters('videoIndexerName')), '2024-01-01', 'full').identity.principalId), createObject('value', ''))]",
                   "videoIndexerName": {
                     "value": "[parameters('videoIndexerName')]"
+                  },
+                  "videoIndexerSupportsOpenAiIntegration": {
+                    "value": "[parameters('videoIndexerSupportsOpenAiIntegration')]"
                   }
                 },
                 "template": {
@@ -5662,8 +5117,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "14586417486337251686"
+                      "version": "0.42.1.51946",
+                      "templateHash": "13507528467651290660"
                     }
                   },
                   "parameters": {
@@ -5686,6 +5141,10 @@
                     "videoIndexerName": {
                       "type": "string",
                       "defaultValue": ""
+                    },
+                    "videoIndexerSupportsOpenAiIntegration": {
+                      "type": "bool",
+                      "defaultValue": true
                     }
                   },
                   "resources": [
@@ -5714,7 +5173,7 @@
                       }
                     },
                     {
-                      "condition": "[and(not(equals(parameters('videoIndexerName'), '')), not(empty(parameters('videoIndexerPrincipalId'))))]",
+                      "condition": "[and(and(not(equals(parameters('videoIndexerName'), '')), not(empty(parameters('videoIndexerPrincipalId')))), parameters('videoIndexerSupportsOpenAiIntegration'))]",
                       "type": "Microsoft.Authorization/roleAssignments",
                       "apiVersion": "2022-04-01",
                       "scope": "[resourceId('Microsoft.CognitiveServices/accounts', parameters('openAIName'))]",
@@ -5726,7 +5185,7 @@
                       }
                     },
                     {
-                      "condition": "[and(not(equals(parameters('videoIndexerName'), '')), not(empty(parameters('videoIndexerPrincipalId'))))]",
+                      "condition": "[and(and(not(equals(parameters('videoIndexerName'), '')), not(empty(parameters('videoIndexerPrincipalId')))), parameters('videoIndexerSupportsOpenAiIntegration'))]",
                       "type": "Microsoft.Authorization/roleAssignments",
                       "apiVersion": "2022-04-01",
                       "scope": "[resourceId('Microsoft.CognitiveServices/accounts', parameters('openAIName'))]",
@@ -5821,7 +5280,10 @@
           },
           "contentSafetyName": "[if(parameters('deployContentSafety'), createObject('value', reference('contentSafety').outputs.contentSafetyName.value), createObject('value', ''))]",
           "speechServiceName": "[if(parameters('deploySpeechService'), createObject('value', reference('speechService').outputs.speechServiceName.value), createObject('value', ''))]",
-          "videoIndexerName": "[if(parameters('deployVideoIndexerService'), createObject('value', reference('videoIndexerService').outputs.videoIndexerServiceName.value), createObject('value', ''))]"
+          "videoIndexerName": "[if(parameters('deployVideoIndexerService'), createObject('value', reference('videoIndexerService').outputs.videoIndexerServiceName.value), createObject('value', ''))]",
+          "videoIndexerSupportsPrivateEndpoints": {
+            "value": "[variables('videoIndexerSupportsPrivateEndpoints')]"
+          }
         },
         "template": {
           "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
@@ -5829,8 +5291,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.41.2.15936",
-              "templateHash": "5473171678692396413"
+              "version": "0.42.1.51946",
+              "templateHash": "7930982386937724568"
             }
           },
           "parameters": {
@@ -5894,6 +5356,10 @@
             },
             "videoIndexerName": {
               "type": "string"
+            },
+            "videoIndexerSupportsPrivateEndpoints": {
+              "type": "bool",
+              "defaultValue": true
             }
           },
           "variables": {
@@ -5985,8 +5451,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "3501998361364242008"
+                      "version": "0.42.1.51946",
+                      "templateHash": "13917738852825289494"
                     }
                   },
                   "parameters": {
@@ -6078,8 +5544,8 @@
                           "metadata": {
                             "_generator": {
                               "name": "bicep",
-                              "version": "0.41.2.15936",
-                              "templateHash": "16255331454976703178"
+                              "version": "0.42.1.51946",
+                              "templateHash": "7248020480040312242"
                             }
                           },
                           "parameters": {
@@ -6172,8 +5638,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "18226293550364152784"
+                      "version": "0.42.1.51946",
+                      "templateHash": "17831171543684341149"
                     }
                   },
                   "parameters": {
@@ -6300,8 +5766,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "3501998361364242008"
+                      "version": "0.42.1.51946",
+                      "templateHash": "13917738852825289494"
                     }
                   },
                   "parameters": {
@@ -6393,8 +5859,8 @@
                           "metadata": {
                             "_generator": {
                               "name": "bicep",
-                              "version": "0.41.2.15936",
-                              "templateHash": "16255331454976703178"
+                              "version": "0.42.1.51946",
+                              "templateHash": "7248020480040312242"
                             }
                           },
                           "parameters": {
@@ -6487,8 +5953,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "18226293550364152784"
+                      "version": "0.42.1.51946",
+                      "templateHash": "17831171543684341149"
                     }
                   },
                   "parameters": {
@@ -6615,8 +6081,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "3501998361364242008"
+                      "version": "0.42.1.51946",
+                      "templateHash": "13917738852825289494"
                     }
                   },
                   "parameters": {
@@ -6708,8 +6174,8 @@
                           "metadata": {
                             "_generator": {
                               "name": "bicep",
-                              "version": "0.41.2.15936",
-                              "templateHash": "16255331454976703178"
+                              "version": "0.42.1.51946",
+                              "templateHash": "7248020480040312242"
                             }
                           },
                           "parameters": {
@@ -6802,8 +6268,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "18226293550364152784"
+                      "version": "0.42.1.51946",
+                      "templateHash": "17831171543684341149"
                     }
                   },
                   "parameters": {
@@ -6930,8 +6396,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "3501998361364242008"
+                      "version": "0.42.1.51946",
+                      "templateHash": "13917738852825289494"
                     }
                   },
                   "parameters": {
@@ -7023,8 +6489,8 @@
                           "metadata": {
                             "_generator": {
                               "name": "bicep",
-                              "version": "0.41.2.15936",
-                              "templateHash": "16255331454976703178"
+                              "version": "0.42.1.51946",
+                              "templateHash": "7248020480040312242"
                             }
                           },
                           "parameters": {
@@ -7117,8 +6583,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "18226293550364152784"
+                      "version": "0.42.1.51946",
+                      "templateHash": "17831171543684341149"
                     }
                   },
                   "parameters": {
@@ -7245,8 +6711,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "3501998361364242008"
+                      "version": "0.42.1.51946",
+                      "templateHash": "13917738852825289494"
                     }
                   },
                   "parameters": {
@@ -7338,8 +6804,8 @@
                           "metadata": {
                             "_generator": {
                               "name": "bicep",
-                              "version": "0.41.2.15936",
-                              "templateHash": "16255331454976703178"
+                              "version": "0.42.1.51946",
+                              "templateHash": "7248020480040312242"
                             }
                           },
                           "parameters": {
@@ -7432,8 +6898,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "18226293550364152784"
+                      "version": "0.42.1.51946",
+                      "templateHash": "17831171543684341149"
                     }
                   },
                   "parameters": {
@@ -7560,8 +7026,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "3501998361364242008"
+                      "version": "0.42.1.51946",
+                      "templateHash": "13917738852825289494"
                     }
                   },
                   "parameters": {
@@ -7653,8 +7119,8 @@
                           "metadata": {
                             "_generator": {
                               "name": "bicep",
-                              "version": "0.41.2.15936",
-                              "templateHash": "16255331454976703178"
+                              "version": "0.42.1.51946",
+                              "templateHash": "7248020480040312242"
                             }
                           },
                           "parameters": {
@@ -7747,8 +7213,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "18226293550364152784"
+                      "version": "0.42.1.51946",
+                      "templateHash": "17831171543684341149"
                     }
                   },
                   "parameters": {
@@ -7876,8 +7342,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "3501998361364242008"
+                      "version": "0.42.1.51946",
+                      "templateHash": "13917738852825289494"
                     }
                   },
                   "parameters": {
@@ -7969,8 +7435,8 @@
                           "metadata": {
                             "_generator": {
                               "name": "bicep",
-                              "version": "0.41.2.15936",
-                              "templateHash": "16255331454976703178"
+                              "version": "0.42.1.51946",
+                              "templateHash": "7248020480040312242"
                             }
                           },
                           "parameters": {
@@ -8062,8 +7528,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "18226293550364152784"
+                      "version": "0.42.1.51946",
+                      "templateHash": "17831171543684341149"
                     }
                   },
                   "parameters": {
@@ -8190,8 +7656,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "3501998361364242008"
+                      "version": "0.42.1.51946",
+                      "templateHash": "13917738852825289494"
                     }
                   },
                   "parameters": {
@@ -8283,8 +7749,8 @@
                           "metadata": {
                             "_generator": {
                               "name": "bicep",
-                              "version": "0.41.2.15936",
-                              "templateHash": "16255331454976703178"
+                              "version": "0.42.1.51946",
+                              "templateHash": "7248020480040312242"
                             }
                           },
                           "parameters": {
@@ -8377,8 +7843,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "18226293550364152784"
+                      "version": "0.42.1.51946",
+                      "templateHash": "17831171543684341149"
                     }
                   },
                   "parameters": {
@@ -8513,8 +7979,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "18226293550364152784"
+                      "version": "0.42.1.51946",
+                      "templateHash": "17831171543684341149"
                     }
                   },
                   "parameters": {
@@ -8649,8 +8115,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "18226293550364152784"
+                      "version": "0.42.1.51946",
+                      "templateHash": "17831171543684341149"
                     }
                   },
                   "parameters": {
@@ -8737,7 +8203,7 @@
               ]
             },
             {
-              "condition": "[not(equals(parameters('videoIndexerName'), ''))]",
+              "condition": "[and(not(equals(parameters('videoIndexerName'), '')), parameters('videoIndexerSupportsPrivateEndpoints'))]",
               "type": "Microsoft.Resources/deployments",
               "apiVersion": "2025-04-01",
               "name": "videoIndexerPE",
@@ -8785,8 +8251,8 @@
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
-                      "version": "0.41.2.15936",
-                      "templateHash": "18226293550364152784"
+                      "version": "0.42.1.51946",
+                      "templateHash": "17831171543684341149"
                     }
                   },
                   "parameters": {
@@ -8899,7 +8365,7 @@
     },
     "var_authenticationType": {
       "type": "string",
-      "value": "[toLower(parameters('authenticationType'))]"
+      "value": "[toLower(variables('resolvedAuthenticationType'))]"
     },
     "var_blobStorageEndpoint": {
       "type": "string",
@@ -8959,7 +8425,7 @@
     },
     "var_redisCacheHostName": {
       "type": "string",
-      "value": "[if(parameters('deployRedisCache'), reference('redisCache').outputs.redisCacheHostName.value, '')]"
+      "value": "[if(variables('resolvedDeployRedisCache'), reference('redisCache').outputs.redisCacheHostName.value, '')]"
     },
     "var_rgName": {
       "type": "string",
@@ -8977,9 +8443,17 @@
       "type": "string",
       "value": "[subscription().subscriptionId]"
     },
+    "var_videoIndexerArmApiVersion": {
+      "type": "string",
+      "value": "[variables('resolvedVideoIndexerArmApiVersion')]"
+    },
     "var_videoIndexerAccountId": {
       "type": "string",
       "value": "[if(parameters('deployVideoIndexerService'), reference('videoIndexerService').outputs.videoIndexerAccountId.value, '')]"
+    },
+    "var_videoIndexerEndpoint": {
+      "type": "string",
+      "value": "[variables('resolvedVideoIndexerEndpoint')]"
     },
     "var_videoIndexerName": {
       "type": "string",
@@ -9004,6 +8478,14 @@
     "var_enablePrivateNetworking": {
       "type": "bool",
       "value": "[parameters('enablePrivateNetworking')]"
+    },
+    "var_enableIl5Profile": {
+      "type": "bool",
+      "value": "[parameters('enableIl5Profile')]"
+    },
+    "var_forceDisablePublicNetworkAccess": {
+      "type": "bool",
+      "value": "[parameters('forceDisablePublicNetworkAccess')]"
     }
   }
 }

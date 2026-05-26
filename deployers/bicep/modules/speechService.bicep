@@ -3,12 +3,15 @@ targetScope = 'resourceGroup'
 param location string
 param appName string
 param environment string
+param resourceName string = ''
 param tags object
 
 param enableDiagLogging bool
 param logAnalyticsId string
 
 param enablePrivateNetworking bool
+
+var resolvedSpeechServiceName = empty(resourceName) ? toLower('${appName}-${environment}-speech') : toLower(resourceName)
 
 // Import diagnostic settings configurations
 module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
@@ -17,7 +20,7 @@ module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
 
 // deploy speech service if required
 resource speechService 'Microsoft.CognitiveServices/accounts@2024-10-01' = {
-  name: toLower('${appName}-${environment}-speech')
+  name: resolvedSpeechServiceName
   location: location
   kind: 'SpeechServices'
   sku: {
@@ -28,7 +31,7 @@ resource speechService 'Microsoft.CognitiveServices/accounts@2024-10-01' = {
   }
   properties: {
     publicNetworkAccess: enablePrivateNetworking ? 'Disabled' : 'Enabled'
-    customSubDomainName: toLower('${appName}-${environment}-speech')
+    customSubDomainName: resolvedSpeechServiceName
   }
   tags: tags
 }
