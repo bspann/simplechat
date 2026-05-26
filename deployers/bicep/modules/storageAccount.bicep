@@ -3,6 +3,7 @@ targetScope = 'resourceGroup'
 param location string
 param appName string
 param environment string
+param storageAccountName string = ''
 param tags object
 
 param enableDiagLogging bool
@@ -14,6 +15,8 @@ param configureApplicationPermissions bool
 
 param enablePrivateNetworking bool
 
+var resolvedStorageAccountName = empty(storageAccountName) ? toLower('${appName}${environment}sa') : toLower(storageAccountName)
+
 // Import diagnostic settings configurations
 module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
   name: 'diagnosticConfigs'
@@ -22,7 +25,7 @@ module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
 // storage account resource
 resource storageAccount 'Microsoft.Storage/storageAccounts@2022-09-01' = {
   #disable-next-line BCP334 //Name length managed by Bicep parameters.
-  name: toLower('${appName}${environment}sa')
+  name: resolvedStorageAccountName
   location: location
   sku: {
     name: 'Standard_LRS'

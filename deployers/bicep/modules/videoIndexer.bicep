@@ -3,6 +3,7 @@ targetScope = 'resourceGroup'
 param location string
 param appName string
 param environment string
+param resourceName string = ''
 param tags object
 
 param enableDiagLogging bool
@@ -13,6 +14,8 @@ param openAiServiceName string
 param videoIndexerArmApiVersion string
 
 param enablePrivateNetworking bool
+
+var resolvedVideoIndexerName = empty(resourceName) ? toLower('${appName}-${environment}-video') : toLower(resourceName)
 
 // Import diagnostic settings configurations
 module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
@@ -30,7 +33,7 @@ resource openAiService 'Microsoft.CognitiveServices/accounts@2024-10-01' existin
 var useLegacyVideoIndexerApi = videoIndexerArmApiVersion == '2024-01-01'
 
 resource videoIndexerServiceCurrent 'Microsoft.VideoIndexer/accounts@2025-04-01' = if (!useLegacyVideoIndexerApi) {
-  name: toLower('${appName}-${environment}-video')
+  name: resolvedVideoIndexerName
   location: location
 
   identity: {
@@ -53,7 +56,7 @@ resource videoIndexerServiceCurrent 'Microsoft.VideoIndexer/accounts@2025-04-01'
 }
 
 resource videoIndexerServiceLegacy 'Microsoft.VideoIndexer/accounts@2024-01-01' = if (useLegacyVideoIndexerApi) {
-  name: toLower('${appName}-${environment}-video')
+  name: resolvedVideoIndexerName
   location: location
 
   identity: {

@@ -12,11 +12,6 @@ var standardRetentionPolicy = {
 // Standard log categories using category groups (recommended for most resources)
 var standardLogCategories = [
   {
-    categoryGroup: 'Audit'
-    enabled: true
-    retentionPolicy: standardRetentionPolicy
-  }
-  {
     categoryGroup: 'allLogs'
     enabled: true
     retentionPolicy: standardRetentionPolicy

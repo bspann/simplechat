@@ -3,12 +3,15 @@ targetScope = 'resourceGroup'
 param location string
 param appName string
 param environment string
+param resourceName string = ''
 param tags object
 
 param enableDiagLogging bool
 param logAnalyticsId string
 
 param enablePrivateNetworking bool
+
+var resolvedDocIntelName = empty(resourceName) ? toLower('${appName}-${environment}-docintel') : toLower(resourceName)
 
 // Import diagnostic settings configurations
 module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
@@ -17,7 +20,7 @@ module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
 
 // document intelligence resource
 resource docIntel 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
-  name: toLower('${appName}-${environment}-docintel')
+  name: resolvedDocIntelName
   location: location
   kind: 'FormRecognizer'
   sku: {
@@ -25,7 +28,7 @@ resource docIntel 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
   }
   properties: {
     publicNetworkAccess: enablePrivateNetworking ? 'Disabled' : 'Enabled'
-    customSubDomainName: toLower('${appName}-${environment}-docintel')
+    customSubDomainName: resolvedDocIntelName
   }
   tags: tags
 }

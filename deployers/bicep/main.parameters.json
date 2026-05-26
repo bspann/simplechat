@@ -15,6 +15,18 @@
     "environment": {
       "value": "${environment}"
     },
+    "systemName": {
+      "value": "${SYSTEM_NAME}"
+    },
+    "regionShort": {
+      "value": "${REGION_SHORT}"
+    },
+    "resourceGroupFunction": {
+      "value": "${RESOURCE_GROUP_FUNCTION}"
+    },
+    "resourceGroupSequence": {
+      "value": "${RESOURCE_GROUP_SEQUENCE}"
+    },
     "azdEnvironmentName": {
       "value": "${AZURE_ENV_NAME}"
     },
@@ -46,6 +58,12 @@
     }, 
     "enablePrivateNetworking": {
       "value": "${ENABLE_PRIVATE_NETWORKING}"
+    },
+    "enableIl5Profile": {
+      "value": "${ENABLE_IL5_PROFILE}"
+    },
+    "forceDisablePublicNetworkAccess": {
+      "value": "${FORCE_DISABLE_PUBLIC_NETWORK_ACCESS}"
     },
     "existingVirtualNetworkId": {
       "value": "${EXISTING_VNET_RESOURCE_ID}"

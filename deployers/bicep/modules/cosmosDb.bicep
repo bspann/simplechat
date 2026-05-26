@@ -3,13 +3,17 @@ targetScope = 'resourceGroup'
 param location string
 param appName string
 param environment string
+param resourceName string = ''
 param tags object
 
 param enableDiagLogging bool
 param logAnalyticsId string
 
 param enablePrivateNetworking bool
+param enforceNoPublicNetworkAccess bool = false
 param allowedIpAddresses array = []
+
+var resolvedCosmosDbName = empty(resourceName) ? toLower('${appName}-${environment}-cosmos') : toLower(resourceName)
 
 // Import diagnostic settings configurations
 module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
@@ -18,11 +22,11 @@ module diagnosticConfigs 'diagnosticSettings.bicep' = if (enableDiagLogging) {
 
 // cosmos db 
 resource cosmosDb 'Microsoft.DocumentDB/databaseAccounts@2023-04-15' = {
-  name: toLower('${appName}-${environment}-cosmos')
+  name: resolvedCosmosDbName
   location: location
   kind: 'GlobalDocumentDB'
   properties: {
-    publicNetworkAccess: 'Enabled'  // configuration is set in post provision step in azure.yaml with post deployment script
+    publicNetworkAccess: (enablePrivateNetworking || enforceNoPublicNetworkAccess) ? 'Disabled' : 'Enabled'
     databaseAccountOfferType: 'Standard'
     capabilities: [
       {
